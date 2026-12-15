@@ -50,9 +50,9 @@ SHA-256 hash.
 The release workflow builds and tests this version on a Windows runner:
 
 - Core math/protocol tests and the vision test suite pass (2/2 CTest targets).
-- The staged portable app passes an automated Qt interface startup check with
-  software rendering and produces the screenshot above on the native Windows
-  platform.
+- The staged portable app passes an automated Qt interface startup check in
+  offscreen software-rendering mode using the Windows system fonts, and produces
+  the full-size screenshot above.
 - The ZIP is extracted and smoke-tested; the installer is silently installed,
   the installed app is smoke-tested, and it is uninstalled cleanly.
 - The attached `SHA256SUMS.txt` lists the SHA-256 hashes of the ZIP and Setup.exe.

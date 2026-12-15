@@ -141,8 +141,10 @@ or game compatibility. Keep that distinction in every status report.
 `DriveSight --smoke-test` sets the offscreen platform and software renderer
 when `QT_QPA_PLATFORM` is not set, loads `Main.qml`, waits, and exits. It fails
 with a nonzero exit code if the QML root fails to load. On Windows CI the
-staged-package check sets `QT_QPA_PLATFORM=windows` so the screenshot renders
-with real Windows fonts; the ZIP and installer checks use `offscreen`.
+staged-package check sets `QT_QPA_FONTDIR=%SystemRoot%\Fonts` while using the
+offscreen platform so the screenshot renders with real Windows fonts and keeps
+the full 1480x920 window size; the ZIP and installer checks use offscreen mode
+without needing the font directory.
 
 Optional developer-only screenshot hook:
 
@@ -189,10 +191,11 @@ GitHub-hosted `windows-latest` runner. It is started manually with
    runtime/QML modules via `windeployqt` (including `qwindows`), MSVC runtime
    DLLs, model assets, licenses, and docs. Copies the offscreen
    `qoffscreen` plugin for the later startup checks.
-4. Runs a startup check of the staged app with `QT_QPA_PLATFORM=windows` and
-   the Qt software renderer (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the
-   release screenshot), creates `DriveSight-0.1.0-win64.zip`, extracts it, and
-   smoke-tests the extracted app in offscreen mode.
+4. Runs a startup check of the staged app in offscreen mode with
+   `QT_QPA_FONTDIR=%SystemRoot%\Fonts` and the Qt software renderer
+   (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the release screenshot), creates
+   `DriveSight-0.1.0-win64.zip`, extracts it, and smoke-tests the extracted app
+   in offscreen mode.
 5. Builds `DriveSight-0.1.0-Setup.exe` with Inno Setup
    (`packaging/windows/Drive-Sight.iss`), silently installs it to a temporary
    folder, smoke-tests the installed app, and verifies uninstall.

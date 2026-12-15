@@ -82,9 +82,9 @@ smoke test honest: it verifies QML loading, not live tracking.
 - `.github/workflows/windows-release.yml` builds and tests the Windows x64
   package on GitHub Actions: Qt 6.8.3 (MSVC 2022), OpenCV 4.12.0 official
   binaries, MSVC runtime, windeployqt, ZIP, and Inno Setup installer
-  (`packaging/windows/Drive-Sight.iss`). It smoke-tests the staged folder (native
-  Windows platform + software renderer for the screenshot), the extracted ZIP,
-  and the silently installed app (offscreen platform).
+  (`packaging/windows/Drive-Sight.iss`). It smoke-tests the staged folder
+  (offscreen platform + `QT_QPA_FONTDIR` pointing at Windows Fonts for the
+  screenshot), the extracted ZIP, and the silently installed app.
 - The workflow is manual `workflow_dispatch` only (no push trigger). Use
   `publish_release=false` to build/check; `publish_release=true` creates the
   `v0.1.0` GitHub release after all build and package checks pass.

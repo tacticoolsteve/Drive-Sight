@@ -234,15 +234,17 @@ try {
     # Hide the build-tree model so the smoke tests prove the packaged assets resolve.
     if (Test-Path "build\assets") { Rename-Item "build\assets" "assets-unused" }
 
-    # Smoke-test the staged portable build before packaging. Use the native Windows
-    # platform so the screenshot renders with real Windows fonts.
-    $env:QT_QPA_PLATFORM = "windows"
+    # Smoke-test the staged portable build before packaging. Windows offscreen
+    # uses FreeType and reads fonts from QT_QPA_FONTDIR, so point it at the
+    # system fonts to render the screenshot with real text and full size.
+    $env:QT_QPA_PLATFORM = "offscreen"
+    $env:QT_QPA_FONTDIR = Join-Path $env:SystemRoot "Fonts"
     $env:QT_QUICK_BACKEND = "software"
     $env:DRIVESIGHT_SMOKE_SCREENSHOT = Join-Path $release "DriveSight-0.1.0-screenshot.png"
     $p = Start-Process -FilePath "$dist\DriveSight.exe" -ArgumentList "--smoke-test" -WorkingDirectory $dist -PassThru -Wait
     if ($p.ExitCode -ne 0) { Stop-Build "Staged DriveSight.exe smoke test failed with exit code $($p.ExitCode)" }
     if (-not (Test-Path $env:DRIVESIGHT_SMOKE_SCREENSHOT)) { Stop-Build "Smoke test screenshot was not created" }
-    Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND, Env:DRIVESIGHT_SMOKE_SCREENSHOT
+    Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QPA_FONTDIR, Env:QT_QUICK_BACKEND, Env:DRIVESIGHT_SMOKE_SCREENSHOT
 
     Invoke-Checked -Label "UDP receiver help" -Exe "$dist\drive_sight_udp_receiver.exe" -Arguments @("--help")
     Write-Host "Portable package staged:"
