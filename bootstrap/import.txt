@@ -1,0 +1,2 @@
+url=https://temp.sh/OmHGY/drivesight-source.tar.gz
+sha256=7ea6ad28f635368c6bb4fc33661d52e0ac51e172e44fea24d231c9a614694f4d
