@@ -1,0 +1,2 @@
+url=https://temp.sh/vaPfA/drivesight-source.tar.gz
+sha256=b92d7f74c085d7cf9ebb08ad4272051a54f97863940feb3e1569b7ba230bc3d1
