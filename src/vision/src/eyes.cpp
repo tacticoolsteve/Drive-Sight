@@ -54,6 +54,23 @@ EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face) {
     return sum * 0.5;
 }
 
+Pose6D composeOutput(Pose6D head, int mode, EyeSample gaze, bool centering) {
+    if (centering) {
+        Pose6D neutral{};
+        neutral.valid = true;
+        return neutral;
+    }
+    if (mode == 1) {
+        head = {};
+        head.valid = gaze.has_value();
+    }
+    if (mode != 0 && gaze && head.valid) {
+        head.yawDeg += gaze->x * (mode == 1 ? 25 : 10);
+        head.pitchDeg += gaze->y * (mode == 1 ? 15 : 6);
+    }
+    return head;
+}
+
 void EyeCalibration::capture() {
     if (step_ < 5 && !collecting_) {
         attempts_ = 0;

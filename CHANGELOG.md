@@ -2,6 +2,14 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## [0.3.0]
+
+- Center head and eye output together and hold neutral briefly.
+- Add experimental Windows shared-memory output and a new UDP profile
+  with receiver-side centering disabled.
+- Move mode switching and recenter to the header. Separate tuning presets
+  from output setup and the optional ATS guide.
+
 ## [0.2.2] — Maintenance
 
 - Fixed Windows Setup file locking, handoff and update diagnostics.

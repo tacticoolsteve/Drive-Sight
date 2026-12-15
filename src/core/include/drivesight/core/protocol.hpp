@@ -20,6 +20,23 @@ constexpr std::size_t kFreeTrackSharedSize = 108;
 std::array<std::uint8_t, kFreeTrackSharedSize> serializeFreeTrackSharedMemory(
     const Pose6D& pose, std::uint32_t dataId, int cameraWidth, int cameraHeight);
 
+// One publisher per Windows session. Never overwrite another tracker's mapping.
+class SharedPoseOutput {
+public:
+    SharedPoseOutput() = default;
+    ~SharedPoseOutput() { close(); }
+    SharedPoseOutput(const SharedPoseOutput&) = delete;
+    SharedPoseOutput& operator=(const SharedPoseOutput&) = delete;
+    bool open();
+    bool send(const Pose6D& pose, int width, int height);
+    void close();
+    int clientId() const;
+private:
+    void* mapping_ = nullptr;
+    void* view_ = nullptr;
+    std::uint32_t sequence_ = 0;
+};
+
 // Sends OpenTrack-compatible UDP packets to one destination.
 class UdpOutput {
 public:

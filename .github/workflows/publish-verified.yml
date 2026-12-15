@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   publish:
-    if: inputs.validated && github.ref == 'refs/tags/v0.2.2'
+    if: inputs.validated && github.ref == 'refs/tags/v0.3.0'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,11 +42,11 @@ jobs:
           if ($LASTEXITCODE -or $run.path -ne '.github/workflows/windows-release.yml' -or
               $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success' -or
               $run.head_sha -ne (git rev-parse HEAD)) { throw 'Candidate source or workflow mismatch' }
-          gh run download $env:RUN_ID --name Drive-Sight-0.2.2-Windows --dir candidate
+          gh run download $env:RUN_ID --name Drive-Sight-0.3.0-Windows --dir candidate
           if ($LASTEXITCODE) { throw 'Artifact download failed' }
           Set-Location candidate
           if ((Get-FileHash SHA256SUMS.txt).Hash -ne $env:MANIFEST_HASH) { throw 'Unapproved manifest' }
-          $assets = @('Drive-Sight-0.2.2-Windows-x64.zip', 'Drive-Sight-0.2.2-Setup.exe')
+          $assets = @('Drive-Sight-0.3.0-Windows-x64.zip', 'Drive-Sight-0.3.0-Setup.exe')
           $manifest = @(Get-Content SHA256SUMS.txt)
           if ($manifest.Count -ne 2) { throw 'Unexpected checksum count' }
           foreach ($asset in $assets) {
@@ -54,10 +54,10 @@ jobs:
               throw "Hash mismatch for $asset"
             }
           }
-          $tag = 'v0.2.2'
+          $tag = 'v0.3.0'
           $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name'
           if ($LASTEXITCODE -or @($releases) -contains $tag) { throw 'Release exists or check failed' }
-          gh release create $tag --verify-tag --draft --title 'Drive-Sight v0.2.2' --notes-file ../.github/release-notes-0.2.2.md @assets SHA256SUMS.txt
+          gh release create $tag --verify-tag --draft --title 'Drive-Sight v0.3.0' --notes-file ../.github/release-notes-0.3.0.md @assets SHA256SUMS.txt
           if ($LASTEXITCODE) { throw 'Could not create draft with assets' }
           gh release edit $tag --draft=false --latest
           if ($LASTEXITCODE) { throw 'Could not publish draft' }

@@ -205,14 +205,14 @@ output format follows the OpenTrack wiki's documented UDP packet. It is a
 tracker-to-OpenTrack (or compatible receiver) protocol; it is not natively
 consumed by most target games.
 
-### FreeTrack 2.0 shared memory (layout implemented, writer not wired)
+### FreeTrack 2.0 shared memory (experimental Windows writer)
 
 `serializeFreeTrackSharedMemory()` produces the 108-byte `FT_SharedMem` layout:
 DataID, camera dimensions, yaw/pitch/roll in radians, X/Y/Z in millimetres, raw
 pose fields, marker points, and the legacy trailer. FreeTrack defines positive
 yaw and roll to the left, so the serializer negates canonical yaw and roll.
-Tests verify byte offsets and values. The Windows shared-memory writer and
-client-side DLL integration are not implemented in 0.2.0.
+Tests verify byte offsets and values. The Windows writer publishes the final six axes using the OpenTrack bridge sign convention. Bundled
+client DLLs are excluded.
 
 ### TrackIR NPClient (not implemented)
 

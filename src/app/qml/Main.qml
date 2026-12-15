@@ -42,6 +42,8 @@ ApplicationWindow {
     property color cSuccess: "#42d392"
     property color cWarn: "#f5b455"
     property color cDanger: "#ff6b75"
+    property int pendingMode: -1
+    Timer { id: centerNotice; interval: 1800 }
     property int currentPage: 0
     onCurrentPageChanged: if (currentPage !== 9 && hotkeys.recording >= 0) hotkeys.record(-1)
     property var navModel: [
@@ -514,7 +516,10 @@ ApplicationWindow {
         function onSnapshotChanged() {
             headCanvas.requestPaint();
         }
+        property bool wasPending: false
         function onStateChanged() {
+            if (wasPending && !app.recenterPending && app.tracking && app.calibrationMessage === "Tracking centered.") centerNotice.restart()
+            wasPending = app.recenterPending
             headCanvas.requestPaint();
         }
     }
@@ -669,6 +674,52 @@ ApplicationWindow {
                     }
                     Item { Layout.fillWidth: true }
                     Rectangle {
+                        implicitHeight: 36
+                        implicitWidth: modeStrip.implicitWidth + 6
+                        color: "#111d2a"
+                        radius: 7
+                        Row {
+                            id: modeStrip
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Repeater {
+                                model: ["Head", "Eyes", "Both"]
+                                Button {
+                                    width: 68; height: 30
+                                    id: modeButton
+                                    property bool selectedMode: app.eyeMode === index
+                                    background: Rectangle {
+                                        radius: 5
+                                        color: modeButton.selectedMode ? "#205f99" : modeButton.hovered ? "#1c3249" : "transparent"
+                                    }
+                                    contentItem: Text {
+                                        text: modelData
+                                        color: modeButton.selectedMode ? "white" : "#b6c9de"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        font.weight: Font.DemiBold
+                                    }
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: index && app.eyeStep < 5 ? "Calibrate eyes first" : "Use " + modelData.toLowerCase()
+                                    onClicked: {
+                                        if (index && app.eyeStep < 5) {
+                                            window.pendingMode = index
+                                            window.currentPage = 2
+                                        } else {
+                                            window.pendingMode = -1
+                                            app.changeEyeMode(index)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    DsButton {
+                        text: app.recenterPending ? "Hold still" : centerNotice.running ? "Centered" : "Recenter"
+                        enabled: app.tracking && !app.recenterPending
+                        onClicked: app.recenter()
+                    }
+                    Rectangle {
                         implicitWidth: statusRow.implicitWidth + 20
                         implicitHeight: 26
                         radius: 13
@@ -689,7 +740,7 @@ ApplicationWindow {
                                        : "#5d7084"
                             }
                             Text {
-                                text: app.paused ? "Output paused" : app.status
+                                text: app.recenterPending ? "Waiting for tracking" : app.paused ? "Output paused" : app.status
                                 color: "#c8d5e3"
                                 font.pixelSize: 11
                                 font.letterSpacing: 0.3
@@ -1271,7 +1322,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: app.eyeStep === 5 ? "Select Use Head + Eyes to continue to Game Setup, or choose a mode below. Reset to recalibrate." : "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
+                                text: app.eyeStep === 5 ? "Choose a tracking mode in the top bar or confirm below to return to the dashboard." : "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
@@ -1310,9 +1361,9 @@ ApplicationWindow {
                                 }
                                 DsButton {
                                     visible: app.eyeStep === 5
-                                    text: "USE HEAD + EYES"
+                                    text: window.pendingMode === 1 ? "USE EYES" : "USE HEAD + EYES"
                                     primary: true
-                                    onClicked: { app.changeEyeMode(2); window.currentPage = 5 }
+                                    onClicked: { app.changeEyeMode(window.pendingMode === 1 ? 1 : 2); window.pendingMode = -1; window.currentPage = 0 }
                                 }
                                 DsButton {
                                     visible: app.eyeStep === 5
@@ -1320,18 +1371,6 @@ ApplicationWindow {
                                     onClicked: window.currentPage = 0
                                 }
                                 DsButton { text: "RESET"; enabled: app.tracking; onClicked: app.resetEyes() }
-                            }
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                Repeater {
-                                    model: ["HEAD", "EYES", "HEAD + EYES"]
-                                    DsButton {
-                                        text: modelData
-                                        enabled: index === 0 || app.eyeStep === 5
-                                        primary: app.eyeMode === index
-                                        onClicked: app.changeEyeMode(index)
-                                    }
-                                }
                             }
                         }
                     }
@@ -1540,93 +1579,83 @@ ApplicationWindow {
                         anchors.margins: 18
                         ColumnLayout {
                             anchors.centerIn: parent
-                            width: Math.min(parent.width - 80, 700)
-                            spacing: 12
-                            Rectangle {
-                                width: 34; height: 3; radius: 1.5; color: window.cAccent
-                                Layout.alignment: Qt.AlignHCenter
-                            }
-                            Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: "American Truck Simulator"
-                                color: "#d9e5f1"
-                                font.pixelSize: 17
-                                font.bold: true
-                                font.letterSpacing: 0.8
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: "Close ATS and stop OpenTrack first. Setup applies Trucking defaults, enables UDP 4242 and creates a separate OpenTrack profile. Existing profiles are kept."
-                                color: "#8296ab"
-                                font.pixelSize: 13
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
-                                lineHeight: 1.2
-                            }
+                            width: Math.min(parent.width - 64, 760)
+                            spacing: 16
+                            Text { text: "Motion presets"; color: window.cText; font.pixelSize: 21; font.bold: true }
+                            Text { text: "Choose how movement feels. Presets replace head tuning and leave the game connection unchanged."; color: window.cMuted; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                             RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                DsButton { text: "SET UP ATS"; primary: true; onClicked: app.configureTruck() }
-                                DsButton { text: "CAMERA"; onClicked: window.currentPage = 6 }
-                                DsButton {
-                                    text: app.tracking ? "STOP" : "START TRACKING"
-                                    onClicked: app.tracking ? app.stopTracking() : app.startTracking()
+                                Layout.fillWidth: true
+                                spacing: 12
+                                Repeater {
+                                    model: ["Racing", "Trucking", "Flight"]
+                                    delegate: Button {
+                                        id: preset
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        implicitHeight: 82
+                                        property bool activePreset: app.profile === modelData
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: preset.activePreset ? "#152f4a" : preset.hovered ? "#192a3c" : "#101923"
+                                            border.color: preset.activePreset ? window.cAccent : "#293d52"
+                                        }
+                                        contentItem: Column {
+                                            spacing: 8
+                                            topPadding: 8
+                                            leftPadding: 10
+                                            Text { text: modelData; font.pixelSize: 16; font.bold: true; color: preset.activePreset ? "#74bfff" : window.cText }
+                                            Text { text: ["Fast turns  ·  45% smoothing", "Cab view  ·  65% smoothing", "Wide view  ·  55% smoothing"][index]; color: "#a1b5ca"; font.pixelSize: 11 }
+                                        }
+                                        onClicked: app.applyPreset(index)
+                                    }
                                 }
-                                DsButton { text: "RECENTER"; enabled: app.faceFound && !app.recenterPending; onClicked: app.recenter() }
                             }
-                            Text {
+                            Text { text: "Game connection"; color: window.cText; font.pixelSize: 19; font.bold: true }
+                            RowLayout {
                                 Layout.fillWidth: true
-                                visible: app.setupMessage.length > 0
-                                text: app.setupMessage
-                                color: "#92caff"
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: "1. Open OpenTrack and select Drive-Sight ATS.ini. Set input to UDP over network and output to freetrack 2.0 Enhanced. Press Start. Only Drive-Sight should use the webcam.\n2. Start tracking here. Look straight ahead and recenter. Confirm the OpenTrack preview follows your head before launching ATS.\n3. In the cab, enable head tracking. If the view locks, stop OpenTrack and restart ATS with tracking off."
-                                wrapMode: Text.WordWrap
-                                color: "#c7d7ea"
-                                font.pixelSize: 13
-                                lineHeight: 1.3
+                                DsCombo {
+                                    Layout.preferredWidth: 235
+                                    optionModel: app.outputModes
+                                    currentIndex: app.outputModes.indexOf(app.outputMode)
+                                    onActivated: app.outputMode = app.outputModes[currentIndex]
+                                }
+                                Text { text: app.outputMode === "Direct shared memory" ? "Experimental  ·  Close OpenTrack first" : app.bridgeMessage; color: window.cMuted; Layout.fillWidth: true; elide: Text.ElideRight }
+                                DsButton { text: app.tracking ? "Stop" : "Start tracking"; primary: !app.tracking; onClicked: app.shortcut(0) }
                             }
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: 86
-                                radius: 7
+                                implicitHeight: 92
+                                radius: 8
                                 color: "#0c151e"
                                 ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 12
-                                    DataRow { label: "CAMERA"; value: app.lastError || app.status; labelWidth: 125 }
-                                    DataRow { label: "BRIDGE"; value: app.bridgeMessage; labelWidth: 125 }
-                                    DataRow { label: "OUTPUT"; labelWidth: 125
-                                        value: ["Head", "Eyes", "Head + eyes"][app.eyeMode] + "   •   " + app.sentPackets + " packets sent   •   " + (app.headCalibrated ? "Centered" : "Recenter needed") }
+                                    anchors.fill: parent; anchors.margins: 12
+                                    DataRow { label: "CAMERA"; value: app.lastError || app.status; labelWidth: 112 }
+                                    DataRow { label: "OUTPUT"; value: app.outputStatus; labelWidth: 112 }
+                                    DataRow { label: "MOTION"; labelWidth: 112; value: app.profile + "   ·   " + app.sentPackets + " updates sent   ·   " + (app.recenterPending ? "Hold still" : app.headCalibrated ? "Centered" : "Recenter needed") }
                                 }
                             }
-                            Text { text: "Motion presets   /   " + app.profile; color: "#92a6be"; font.bold: true }
-                            Repeater {
-                                model: ["Racing    /    yaw 1.50    pitch 0.75    smoothing 45%",
-                                        "Trucking    /    yaw 1.25    pitch 1.00    smoothing 65%",
-                                        "Flight    /    yaw 1.80    pitch 1.30    smoothing 55%"]
-                                DsButton {
-                                    Layout.fillWidth: true
-                                    text: modelData
-                                    primary: app.profile === ["Racing", "Trucking", "Flight"][index]
-                                    onClicked: app.applyPreset(index)
-                                }
-                            }
-                            Text {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: "Changing presets replaces head tuning. Packet counts indicate local sends only. ATS compatibility is unverified."
-                                color: "#5f7388"
-                                font.pixelSize: 11
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
+                                Text { text: "American Truck Simulator"; font.pixelSize: 16; color: window.cText; font.bold: true }
+                                Item { Layout.fillWidth: true }
+                                DsButton { text: guide.visible ? "Hide guide" : "Show guide"; onClicked: guide.visible = !guide.visible }
+                            }
+                            ColumnLayout {
+                                id: guide
+                                visible: false
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true; color: "#b7cbe1"; wrapMode: Text.WordWrap; lineHeight: 1.25
+                                    text: app.outputMode === "Direct shared memory"
+                                        ? "Leave the compatible game client installed. Close ATS and OpenTrack. Start Drive-Sight tracking, recenter, then launch ATS. If the view stays still, close ATS and switch to OpenTrack UDP. Direct mode is unverified."
+                                        : "Close ATS and OpenTrack. Create the UDP profile below, then select Drive-Sight ATS 3.ini in OpenTrack and press Start. Start Drive-Sight, look forward and recenter. Check the preview before launching ATS. Use only Drive-Sight for centering."
+                                }
+                                DsButton { text: "Create OpenTrack profile  ·  UDP 4242"; onClicked: app.configureTruck() }
+                                Text { text: app.setupMessage; visible: text.length > 0; color: "#90c8fc"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                             }
                         }
                     }
                 }
-
                 // =========================================================
                 // 07 Camera
                 // =========================================================
@@ -1833,7 +1862,7 @@ ApplicationWindow {
                                         }
                                     }
                                     Text {
-                                        text: "UDP sends to 127.0.0.1" + ":" + app.outputPort
+                                        text: app.outputMode === "Direct shared memory" ? "UDP disabled" : "UDP sends to 127.0.0.1" + ":" + app.outputPort
                                         color: "#71859a"
                                         font.pixelSize: 11
                                     }

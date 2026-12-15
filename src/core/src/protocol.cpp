@@ -86,6 +86,62 @@ std::array<std::uint8_t, kFreeTrackSharedSize> serializeFreeTrackSharedMemory(
     return bytes;
 }
 
+bool SharedPoseOutput::open() {
+    close();
+#ifdef _WIN32
+    mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                  kFreeTrackSharedSize, L"FT_SharedMem");
+    if (!mapping_ || GetLastError() == ERROR_ALREADY_EXISTS) {
+        close();
+        return false;
+    }
+    view_ = MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, kFreeTrackSharedSize);
+    if (!view_) close();
+#endif
+    return view_ != nullptr;
+}
+
+int SharedPoseOutput::clientId() const {
+#ifdef _WIN32
+    if (view_) return InterlockedCompareExchange(static_cast<LONG*>(view_) + 23, 0, 0);
+#endif
+    return 0;
+}
+
+bool SharedPoseOutput::send(const Pose6D& pose, int width, int height) {
+#ifdef _WIN32
+    if (!view_) return false;
+    // Match the signs of the existing UDP -> OpenTrack -> FT output route.
+    Pose6D ft = pose;
+    ft.pitchDeg = -ft.pitchDeg;
+    ft.rollDeg = -ft.rollDeg;
+    auto bytes = serializeFreeTrackSharedMemory(ft, 0, width, height);
+    auto* words = static_cast<LONG*>(view_);
+    // Only publish the pose block. The reader owns GameID at offset 92.
+    std::memcpy(words + 1, bytes.data() + 4, 32);
+    std::memcpy(words + 9, bytes.data() + 12, 24);
+    const auto id = clientId();
+    if (id == 13603 || id == 0) InterlockedExchange(words + 26, id);
+    InterlockedExchange(words, static_cast<LONG>(++sequence_));
+    return true;
+#else
+    (void)pose; (void)width; (void)height;
+    return false;
+#endif
+}
+
+void SharedPoseOutput::close() {
+#ifdef _WIN32
+    if (view_) {
+        send({}, 0, 0);
+        UnmapViewOfFile(view_);
+    }
+    if (mapping_) CloseHandle(mapping_);
+#endif
+    mapping_ = view_ = nullptr;
+    sequence_ = 0;
+}
+
 UdpOutput::~UdpOutput() {
     close();
 }

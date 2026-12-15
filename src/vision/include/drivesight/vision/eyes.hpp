@@ -2,6 +2,7 @@
 
 #include "drivesight/vision/face_detector.hpp"
 #include <array>
+#include "drivesight/core/types.hpp"
 #include <optional>
 
 namespace drivesight::vision {
@@ -9,6 +10,10 @@ namespace drivesight::vision {
 // Image measurements in the eye-line coordinate system, relative to eye separation.
 using EyeSample = std::optional<cv::Point2d>;
 EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face);
+
+// Compose the final pose after head filtering. Centering applies to both
+// sources and overrides even a temporarily missing eye sample.
+Pose6D composeOutput(Pose6D head, int mode, EyeSample gaze, bool centering);
 
 class EyeCalibration {
 public:

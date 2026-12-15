@@ -101,7 +101,11 @@ QStringList AppController::fpsLabels() const {
 }
 
 QStringList AppController::outputModes() const {
-    return {QStringLiteral("Off"), QStringLiteral("OpenTrack UDP")};
+    QStringList modes{"Off", "OpenTrack UDP"};
+#ifdef _WIN32
+    modes.append("Direct shared memory");
+#endif
+    return modes;
 }
 
 bool AppController::hasCamera() const {
@@ -165,13 +169,13 @@ void AppController::loadSettings() {
 }
 
 void AppController::configureTruck() {
-    applyPreset(1);
     setOutputPort(4242);
     setOutputMode("OpenTrack UDP");
     const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     QDir dest(documents + "/opentrack-2.3");
-    const auto path = dest.filePath("Drive-Sight ATS.ini");
-    const QByteArray profile = "[modules]\ntracker-dll=udp\nprotocol-dll=freetrack\n"
+    const auto path = dest.filePath("Drive-Sight ATS 3.ini");
+    const QByteArray profile = "[opentrack-ui]\ncenter-at-startup=false\ncentering-mode=0\nauto-center=false\n"
+                               "[modules]\ntracker-dll=udp\nprotocol-dll=freetrack\n"
                                "[udp-tracker]\nport=4242\n[proto-freetrack]\nused-interfaces=0\n";
     QFile file(path);
     if (file.exists()) {
@@ -182,7 +186,7 @@ void AppController::configureTruck() {
         file.remove();
         setupMessage_ = "Could not save the profile. Configure OpenTrack manually.";
     } else {
-        setupMessage_ = "Profile created. Reopen OpenTrack and select Drive-Sight ATS.ini.";
+        setupMessage_ = "Profile created. Reopen OpenTrack and select Drive-Sight ATS 3.ini.";
     }
     listenerClock_.invalidate();
     emit stateChanged();
@@ -492,7 +496,8 @@ drivesight::vision::EngineOptions AppController::buildEngineOptions() const {
     options.faceScoreThreshold = 0.6f;
     options.drawLandmarks = landmarksVisible_;
     options.mirrorPreview = mirrorPreview_;
-    options.outputProtocol = outputMode_ == QStringLiteral("OpenTrack UDP")
+    options.outputProtocol = outputMode_ == "Direct shared memory" ? drivesight::OutputProtocol::SharedMemory :
+                             outputMode_ == QStringLiteral("OpenTrack UDP")
                                  ? drivesight::OutputProtocol::OpenTrackUdp
                                  : drivesight::OutputProtocol::Off;
     options.outputHost = "127.0.0.1";
@@ -683,14 +688,15 @@ void AppController::recenter() {
         recenterBaseline_ = snapshot.recenterCount;
         engine_->requestRecenter();
     }
-    calibrationMessage_ = QStringLiteral("Look straight at the screen and hold still. Capturing neutral pose...");
+    calibrationMessage_ = QStringLiteral("Look straight ahead and hold still. Waiting for tracking...");
     emit stateChanged();
 }
 
 void AppController::pollEngine() {
     if (!listenerClock_.isValid() || listenerClock_.elapsed() >= 1500) {
         listenerClock_.start();
-        const auto message = outputMode_ == "Off" ? QString("Output disabled") : listenerStatus(outputPort_);
+        const auto message = outputMode_ == "Off" ? QString("Output disabled") :
+            outputMode_ == "Direct shared memory" ? outputStatus_ : listenerStatus(outputPort_);
         if (bridgeMessage_ != message) {
             bridgeMessage_ = message;
             emit stateChanged();
@@ -767,7 +773,7 @@ void AppController::pollEngine() {
     }
     if (recenterPending_ && snapshot.recenterCount > recenterBaseline_) {
         recenterPending_ = false;
-        calibrationMessage_ = QStringLiteral("Neutral head position saved.");
+        calibrationMessage_ = QStringLiteral("Tracking centered.");
         stateChangedFlag = true;
     }
     if (!snapshot.detection.found && recenterPending_ && snapshot.status.find("lost") != std::string::npos) {

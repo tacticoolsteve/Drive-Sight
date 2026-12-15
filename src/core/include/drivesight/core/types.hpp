@@ -35,6 +35,7 @@ enum class TrackingMode {
 enum class OutputProtocol {
     Off,
     OpenTrackUdp,
+    SharedMemory,
 };
 
 struct EulerAnglesDeg {

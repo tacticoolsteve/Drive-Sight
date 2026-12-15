@@ -85,7 +85,8 @@ void drawTrackingOverlay(cv::Mat& image, const FaceDetection& detection) {
 }  // namespace
 
 struct TrackingEngine::Impl {
-    std::atomic<int> udpPort{0};
+    // -1 selects shared memory, zero disables output, positive values are UDP ports.
+    std::atomic<int> destination{0};
     std::atomic<int> eyeCommand{0};
     std::atomic<bool> paused{false};
     std::atomic<int> eyeMode{0};
@@ -308,7 +309,10 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
              initialOutputStatus]() mutable {
                 std::uint64_t sentPackets = 0;
                 int activePort = udpPtr ? options.outputPort : 0;
+                SharedPoseOutput shared;
                 EyeCalibration eyes;
+                cv::Point2d gazeCenter{};
+                double centeredUntil = -1;
                 TrackingPipeline pipeline;
                 pipeline.setSettings(options.headSettings);
                 HeadPoseSolver solver(options.horizontalFovDeg);
@@ -357,45 +361,42 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         estimate = solver.solve(detection, frame.size());
                     }
 
-                    if (estimate.valid && rawImpl->recenterRequested.load()) {
-                        if (rawImpl->recenterRequested.exchange(false)) {
-                            if (pipeline.captureNeutral(estimate.pose)) {
-                                ++recenterApplications;
-                            }
-                        }
-                    }
-
                     Pose6D rawPose = estimate.pose;
                     rawPose.valid = estimate.valid;
                     const double nowMs = millisecondsSince(rawImpl->epoch);
-                    auto pipelineResult = pipeline.process(rawPose, nowMs);
                     const int command = rawImpl->eyeCommand.exchange(0);
                     if (command == 1) eyes.capture();
-                    if (command == 2) eyes.reset();
+                    if (command == 2) { eyes.reset(); gazeCenter = {}; }
                     const auto sample = measureEyes(frame, detection);
-                    const auto gaze = eyes.update(sample);
+                    auto gaze = eyes.update(sample);
                     const int mode = rawImpl->eyeMode.load();
-                    auto& output = pipelineResult.pose;
-                    if (mode == 1) {
-                        output = {};
-                        output.valid = gaze.has_value();
-                        if (gaze) {
-                            output.yawDeg = gaze->x * 25;
-                            output.pitchDeg = gaze->y * 15;
-                        }
-                    } else if (mode == 2 && gaze && output.valid) {
-                        output.yawDeg += gaze->x * 10;
-                        output.pitchDeg += gaze->y * 6;
+                    if ((mode == 1 ? gaze.has_value() : estimate.valid) &&
+                        rawImpl->recenterRequested.exchange(false)) {
+                        if (estimate.valid) pipeline.captureNeutral(estimate.pose);
+                        gazeCenter = mode && gaze ? *gaze : cv::Point2d{};
+                        centeredUntil = nowMs + 450;
+                        ++recenterApplications;
                     }
-
-                    const int port = rawImpl->udpPort.load();
+                    if (gaze) {
+                        gaze->x = std::clamp(gaze->x - gazeCenter.x, -1.0, 1.0);
+                        gaze->y = std::clamp(gaze->y - gazeCenter.y, -1.0, 1.0);
+                    }
+                    auto pipelineResult = pipeline.process(rawPose, nowMs);
+                    auto& output = pipelineResult.pose;
+                    const bool centering = nowMs <= centeredUntil;
+                    output = composeOutput(output, mode, gaze, centering);
+                    const int port = rawImpl->destination.load();
                     if (port != activePort) {
                         sentPackets = 0;
                         activePort = port;
                         everSentOutput = false;
+                        shared.close();
                         udpPtr.reset();
                         initialOutputStatus = "Off";
-                        if (port) {
+                        if (port == -1) {
+                            initialOutputStatus = shared.open() ? "Shared memory active" :
+                                "Unavailable - close ATS and OpenTrack, then restart tracking";
+                        } else if (port > 0) {
                             udpPtr = std::make_unique<UdpOutput>();
                             std::string error;
                             if (udpPtr->open(options.outputHost, static_cast<std::uint16_t>(port), &error)) {
@@ -405,12 +406,12 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                             }
                         }
                     }
-                    if (!rawImpl->paused.load() && udpPtr && udpPtr->isOpen() && (mode != 1 || gaze)) {
-                        if (pipelineResult.pose.valid) {
-                            everSentOutput = true;
-                        }
+                    if (centering || (!rawImpl->paused.load() && (mode != 1 || gaze))) {
+                        if (output.valid) everSentOutput = true;
                         if (everSentOutput) {
-                            if (udpPtr->send(pipelineResult.pose)) ++sentPackets;
+                            const bool sent = port == -1 ? shared.send(output, frame.cols, frame.rows)
+                                : udpPtr && udpPtr->isOpen() && udpPtr->send(output);
+                            if (sent) ++sentPackets;
                         }
                     }
 
@@ -468,6 +469,8 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     }
 
                     std::string outputStatus = initialOutputStatus;
+                    if (port == -1 && shared.clientId() == 13603) outputStatus = "ATS client detected";
+                    if (centering) status = "Centered";
                     if (udpPtr && udpPtr->isOpen() && !udpPtr->lastError().empty()) {
                         outputStatus += " (" + udpPtr->lastError() + ")";
                     }
@@ -578,7 +581,8 @@ EngineSnapshot TrackingEngine::snapshot() const {
 }
 
 void TrackingEngine::updateOutput(OutputProtocol protocol, std::uint16_t port) {
-    impl_->udpPort = protocol == OutputProtocol::OpenTrackUdp ? port : 0;
+    impl_->destination = protocol == OutputProtocol::SharedMemory ? -1 :
+        (protocol == OutputProtocol::OpenTrackUdp ? port : 0);
 }
 
 void TrackingEngine::updateSettings(const HeadTrackingSettings& settings) {

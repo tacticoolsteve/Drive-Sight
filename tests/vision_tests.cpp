@@ -147,6 +147,19 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     CHECK(detection.score > 0.6f);
     CHECK(measureEyes(working, detection).has_value());
     CHECK(!measureEyes(cv::Mat::zeros(working.size(), CV_8UC3), detection));
+    for (int mode = 0; mode < 3; ++mode) {
+        drivesight::Pose6D head{};
+        head.valid = true;
+        head.yawDeg = 20; head.pitchDeg = -10; head.rollDeg = 3;
+        head.xMm = 8; head.yMm = 9; head.zMm = 10;
+        const cv::Point2d direction(1, -1);
+        const auto moving = composeOutput(head, mode, direction, false);
+        CHECK(moving.yawDeg == (mode == 0 ? 20 : mode == 1 ? 25 : 30));
+        const auto zero = composeOutput(head, mode, direction, true);
+        CHECK(zero.valid && zero.yawDeg == 0 && zero.pitchDeg == 0 && zero.rollDeg == 0);
+        CHECK(zero.xMm == 0 && zero.yMm == 0 && zero.zMm == 0);
+        CHECK(composeOutput(head, mode, {}, true).valid);
+    }
     EyeCalibration calibration;
     for (auto point : {cv::Point2d(), cv::Point2d(0.01, 0), cv::Point2d(-0.01, 0),
                        cv::Point2d(0, -0.01), cv::Point2d(0, 0.01)}) {
