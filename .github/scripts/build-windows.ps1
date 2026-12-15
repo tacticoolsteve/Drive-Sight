@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 function Stop-Build([string]$Message) {
     $flat = ($Message -replace "`r?`n", " | ")
-    if ($flat.Length -gt 1800) { $flat = $flat.Substring(0, 1800) }
+    if ($flat.Length -gt 1700) { $flat = "... " + $flat.Substring($flat.Length - 1700) }
     Write-Host "::error title=Drive-Sight Windows build::$flat"
     exit 1
 }
@@ -22,7 +22,9 @@ function Invoke-Checked {
     $code = $LASTEXITCODE
     $script:LastInvokeOutput = $lines
     if ($code -ne 0) {
-        $tail = ($lines | Select-Object -Last 25) -join " | "
+        $tail = ($lines | Select-Object -Last 30 | ForEach-Object {
+            if ($_.Length -gt 400) { $_.Substring(0, 400) + "..." } else { $_ }
+        }) -join " | "
         Stop-Build "$Label failed with exit code $code. Last output: $tail"
     }
 }
