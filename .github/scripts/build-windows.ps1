@@ -166,8 +166,9 @@ try {
         Stop-Build "DriveSight.exe was not produced by the build. Built executables: $exes"
     }
 
-    $opencvWorld = Get-ChildItem "$opencvDir\x64\*\bin\opencv_world*.dll" | Select-Object -First 1
-    if (-not $opencvWorld) { Stop-Build "OpenCV runtime DLL directory was not found under $opencvDir" }
+    $opencvBinCandidate = Join-Path $opencvDir "..\bin"
+    $opencvWorld = Get-ChildItem $opencvBinCandidate -Filter "opencv_world*.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $opencvWorld) { Stop-Build "OpenCV runtime DLLs were not found in $opencvBinCandidate" }
     $opencvBin = $opencvWorld.DirectoryName
     Get-ChildItem "$opencvBin\opencv*.dll" | Copy-Item -Destination "build" -Force
     Write-Host "Build outputs:"
