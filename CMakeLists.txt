@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(DriveSight VERSION 0.2.0 LANGUAGES CXX)
+project(DriveSight VERSION 0.2.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -109,7 +109,7 @@ if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
             string(REPLACE "\\" "\\\\" DRIVESIGHT_ICON_PATH "${DRIVESIGHT_ICON_PATH_RAW}")
             configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/app/windows_app.rc.in"
                            "${CMAKE_CURRENT_BINARY_DIR}/windows_app.rc" @ONLY)
-            target_link_libraries(drive_sight PRIVATE dwmapi)
+            target_link_libraries(drive_sight PRIVATE dwmapi iphlpapi)
             target_sources(drive_sight PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows_app.rc")
         endif()
         target_include_directories(drive_sight PRIVATE

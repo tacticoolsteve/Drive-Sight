@@ -22,7 +22,10 @@ class AppController : public QObject {
     Q_PROPERTY(bool collectingEyes MEMBER collectingEyes_ NOTIFY snapshotChanged)
     Q_PROPERTY(bool eyesVisible MEMBER eyesVisible_ NOTIFY snapshotChanged)
     Q_PROPERTY(bool eyeRejected MEMBER eyeRejected_ NOTIFY snapshotChanged)
-    Q_PROPERTY(QString gazeText MEMBER gazeText_ NOTIFY snapshotChanged)
+    Q_PROPERTY(int eyeProgress MEMBER eyeProgress_ NOTIFY snapshotChanged)
+    Q_PROPERTY(QString bridgeMessage MEMBER bridgeMessage_ NOTIFY stateChanged)
+    Q_PROPERTY(QString setupMessage MEMBER setupMessage_ NOTIFY stateChanged)
+    Q_PROPERTY(double sentPackets MEMBER sentPackets_ NOTIFY snapshotChanged)
     Q_PROPERTY(QString profile MEMBER profile_ NOTIFY settingsChanged)
     Q_PROPERTY(bool tracking READ tracking NOTIFY stateChanged)
     Q_PROPERTY(bool hasCamera READ hasCamera NOTIFY stateChanged)
@@ -183,6 +186,7 @@ public:
 
     Q_INVOKABLE void applyPreset(int preset);
     Q_INVOKABLE void changeEyeMode(int mode);
+    Q_INVOKABLE void configureTruck();
     Q_INVOKABLE void captureEyes();
     Q_INVOKABLE void resetEyes();
     Q_INVOKABLE void startTracking();
@@ -212,7 +216,11 @@ private:
     bool eyesVisible_ = false;
     bool eyeRejected_ = false;
     bool collectingEyes_ = false;
-    QString gazeText_;
+    int eyeProgress_ = 0;
+    double sentPackets_ = 0;
+    QString setupMessage_;
+    QString bridgeMessage_;
+    QElapsedTimer listenerClock_;
     QString profile_ = "Custom";
     void loadSettings();
     void refreshCamerasInternal();

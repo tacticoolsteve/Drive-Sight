@@ -156,7 +156,19 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     CHECK(calibration.step() == 5);
     CHECK(!calibration.update({}));
     const auto gaze = calibration.update(cv::Point2d(-0.02, -0.005));
-    CHECK(gaze && gaze->x == 1 && std::abs(gaze->y - 0.5) < 1e-6);
+    CHECK(gaze && gaze->x == 1 && std::abs(gaze->y - 0.38 / 0.88) < 1e-6);
+    calibration.update({});
+    const auto centered = calibration.update(cv::Point2d(0.001, -0.001));
+    CHECK(centered && cv::norm(*centered) == 0);
+    calibration.reset();
+    calibration.capture();
+    for (int i = 0; i < 91; ++i) calibration.update({});
+    CHECK(!calibration.collecting() && calibration.rejected());
+    calibration.capture();
+    for (int i = 0; i < 11; ++i) calibration.update(cv::Point2d());
+    CHECK(calibration.progress() == 11);
+    calibration.update(cv::Point2d(0.1, 0.1));
+    CHECK(calibration.step() == 1);
     calibration.reset();
     for (int i = 0; i < 5; ++i) {
         calibration.capture();

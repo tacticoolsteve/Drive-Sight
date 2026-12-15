@@ -50,6 +50,8 @@ struct EngineSnapshot {
     EyeSample gaze;
     bool eyesVisible = false;
     int eyeStep = 0;
+    int eyeProgress = 0;
+    std::uint64_t sentPackets = 0;
     bool collectingEyes = false;
     bool eyeRejected = false;
     FaceDetection detection;

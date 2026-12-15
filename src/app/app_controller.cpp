@@ -4,6 +4,13 @@
 #include <QDir>
 #include <array>
 #include <thread>
+#include <QFile>
+#include <QStandardPaths>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+#include <iphlpapi.h>
+#endif
 #include <QSettings>
 #include <QStringList>
 #include <QUrl>
@@ -15,6 +22,36 @@
 #include <string>
 
 namespace {
+
+QString listenerStatus(int port) {
+#ifdef _WIN32
+    DWORD size = 0;
+    if (GetExtendedUdpTable(nullptr, &size, FALSE, AF_INET, UDP_TABLE_OWNER_PID, 0)
+        != ERROR_INSUFFICIENT_BUFFER) return QString("Check OpenTrack preview manually • UDP %1").arg(port);
+    std::vector<unsigned char> buffer(size);
+    if (GetExtendedUdpTable(buffer.data(), &size, FALSE, AF_INET, UDP_TABLE_OWNER_PID, 0)
+        != NO_ERROR) return QString("Check OpenTrack preview manually • UDP %1").arg(port);
+    const auto table = reinterpret_cast<const MIB_UDPTABLE_OWNER_PID*>(buffer.data());
+    bool found = false;
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        const auto& row = table->table[i];
+        if (ntohs(static_cast<u_short>(row.dwLocalPort)) != port ||
+            (row.dwLocalAddr != INADDR_ANY && row.dwLocalAddr != htonl(INADDR_LOOPBACK))) continue;
+        found = true;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.dwOwningPid);
+        if (!process) continue;
+        WCHAR path[1024];
+        DWORD length = 1024;
+        const bool match = QueryFullProcessImageNameW(process, 0, path, &length) &&
+            QString::fromWCharArray(path).endsWith("\\opentrack.exe", Qt::CaseInsensitive);
+        CloseHandle(process);
+        if (match) return QString("OpenTrack listening on UDP %1").arg(port);
+    }
+    return QString(found ? "UDP %1 in use • OpenTrack unconfirmed" : "No listener on UDP %1 • Start OpenTrack").arg(port);
+#else
+    return QString("Check OpenTrack UDP input on %1").arg(port);
+#endif
+}
 
 constexpr int kPreviewMaxWidth = 960;
 
@@ -122,6 +159,30 @@ void AppController::loadSettings() {
     headSettings_.yaw.invert = settings.value(QStringLiteral("head/invertYaw"), false).toBool();
     headSettings_.pitch.invert = settings.value(QStringLiteral("head/invertPitch"), false).toBool();
     headSettings_.roll.invert = settings.value(QStringLiteral("head/invertRoll"), false).toBool();
+}
+
+void AppController::configureTruck() {
+    applyPreset(1);
+    setOutputPort(4242);
+    setOutputMode("OpenTrack UDP");
+    const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QDir dest(documents + "/opentrack-2.3");
+    const auto path = dest.filePath("Drive-Sight ATS.ini");
+    const QByteArray profile = "[modules]\ntracker-dll=udp\nprotocol-dll=freetrack\n"
+                               "[udp-tracker]\nport=4242\n[proto-freetrack]\nused-interfaces=0\n";
+    QFile file(path);
+    if (file.exists()) {
+        setupMessage_ = "Existing Drive-Sight ATS profile kept. Check its UDP input and port.";
+    } else if (documents.isEmpty() || !dest.mkpath(".") || !file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        setupMessage_ = "Profile creation failed. Set OpenTrack input to UDP 4242 and output to freetrack 2.0 Enhanced.";
+    } else if (file.write(profile) != profile.size() || !file.flush()) {
+        file.remove();
+        setupMessage_ = "Could not save the profile. Configure OpenTrack manually.";
+    } else {
+        setupMessage_ = "Profile created. Reopen OpenTrack and select Drive-Sight ATS.ini.";
+    }
+    listenerClock_.invalidate();
+    emit stateChanged();
 }
 
 void AppController::applyPreset(int preset) {
@@ -519,7 +580,8 @@ void AppController::stopTracking() {
 void AppController::resetLiveReadings() {
     eyeStep_ = eyeMode_ = 0;
     collectingEyes_ = eyesVisible_ = eyeRejected_ = false;
-    gazeText_.clear();
+    eyeProgress_ = 0;
+    sentPackets_ = 0;
     emit settingsChanged();
     cameraConnected_ = false;
     faceFound_ = false;
@@ -564,6 +626,14 @@ void AppController::recenter() {
 }
 
 void AppController::pollEngine() {
+    if (!listenerClock_.isValid() || listenerClock_.elapsed() >= 1500) {
+        listenerClock_.start();
+        const auto message = outputMode_ == "Off" ? QString("Output disabled") : listenerStatus(outputPort_);
+        if (bridgeMessage_ != message) {
+            bridgeMessage_ = message;
+            emit stateChanged();
+        }
+    }
     const bool busy = transition_.valid() &&
         transition_.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
     if ((busy && operationClock_.elapsed() > 12000) ||
@@ -645,8 +715,8 @@ void AppController::pollEngine() {
     eyeStep_ = snapshot.eyeStep;
     collectingEyes_ = snapshot.collectingEyes;
     eyeRejected_ = snapshot.eyeRejected;
-    gazeText_ = snapshot.gaze ? QString("Horizontal %1%    Vertical %2%")
-        .arg(std::lround(snapshot.gaze->x * 100)).arg(std::lround(snapshot.gaze->y * 100)) : QString();
+    eyeProgress_ = snapshot.eyeProgress;
+    sentPackets_ = static_cast<double>(snapshot.sentPackets);
     faceFound_ = snapshot.faceFound;
     headCalibrated_ = snapshot.headCalibrated;
     reacquiring_ = snapshot.reacquiring;

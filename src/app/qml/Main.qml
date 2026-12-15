@@ -49,7 +49,7 @@ ApplicationWindow {
         { title: "Eye Tracking" },
         { title: "Calibration" },
         { title: "Response Curves" },
-        { title: "Game Profiles" },
+        { title: "Game Setup" },
         { title: "Camera" },
         { title: "Settings" },
         { title: "Diagnostics" }
@@ -1016,7 +1016,7 @@ ApplicationWindow {
                                         DataRow { label: "GAME PROFILE"; value: app.profile; valueColor: "#8296ab" }
                                         DataRow {
                                             label: "GAME OUTPUT"
-                                            value: app.outputStatus
+                                            value: app.outputMode === "Off" ? "Off  •  Open Game Setup" : app.bridgeMessage
                                             valueColor: app.outputMode === "Off" ? "#7e91a5" : "#67b8ff"
                                         }
                                     }
@@ -1265,7 +1265,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
+                                text: app.eyeStep === 5 ? "Select Use Head + Eyes to continue to Game Setup, or choose a mode below. Reset to recalibrate." : "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
@@ -1275,9 +1275,9 @@ ApplicationWindow {
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 color: app.eyesVisible ? window.cSuccess : "#edb966"
-                                text: !app.tracking ? "Tracking stopped" : !app.eyesVisible ? "Waiting for both eyes"
-                                    : app.eyeStep === 5 ? (app.gazeText || "Waiting for gaze")
-                                    : (app.collectingEyes ? "Hold steady" : "Look at ") + "  " +
+                                text: app.eyeStep === 5 ? "Calibration complete" : !app.tracking ? "Tracking stopped" : !app.eyesVisible ? "Waiting for both eyes"
+                                    : app.collectingEyes ? "Hold steady   " + app.eyeProgress + " / 12"
+                                    : "Look at  " +
                                       ["CENTER", "LEFT", "RIGHT", "TOP", "BOTTOM"][app.eyeStep] + "   ·   " + (app.eyeStep + 1) + " / 5"
                                 font.pixelSize: 18
                             }
@@ -1290,6 +1290,7 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.alignment: Qt.AlignHCenter
                                 DsButton {
+                                    visible: app.eyeStep < 5
                                     text: "CAPTURE  /  SPACE"
                                     enabled: app.eyesVisible && !app.collectingEyes && app.eyeStep < 5
                                     primary: true
@@ -1300,6 +1301,17 @@ ApplicationWindow {
                                         autoRepeat: false
                                         onActivated: app.captureEyes()
                                     }
+                                }
+                                DsButton {
+                                    visible: app.eyeStep === 5
+                                    text: "USE HEAD + EYES"
+                                    primary: true
+                                    onClicked: { app.changeEyeMode(2); window.currentPage = 5 }
+                                }
+                                DsButton {
+                                    visible: app.eyeStep === 5
+                                    text: "DASHBOARD"
+                                    onClicked: window.currentPage = 0
                                 }
                                 DsButton { text: "RESET"; enabled: app.tracking; onClicked: app.resetEyes() }
                             }
@@ -1530,7 +1542,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "GAME PROFILES  /  " + app.profile.toUpperCase()
+                                text: "American Truck Simulator"
                                 color: "#d9e5f1"
                                 font.pixelSize: 17
                                 font.bold: true
@@ -1538,13 +1550,54 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Choose a starting point for head movement. This replaces head settings, including inversion and deadzones. Output stays unchanged. No game has been verified."
+                                text: "Close ATS and stop OpenTrack first. Setup applies Trucking defaults, enables UDP 4242 and creates a separate OpenTrack profile. Existing profiles are kept."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
                                 lineHeight: 1.2
                             }
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                DsButton { text: "SET UP ATS"; primary: true; onClicked: app.configureTruck() }
+                                DsButton { text: "CAMERA"; onClicked: window.currentPage = 6 }
+                                DsButton {
+                                    text: app.tracking ? "STOP" : "START TRACKING"
+                                    onClicked: app.tracking ? app.stopTracking() : app.startTracking()
+                                }
+                                DsButton { text: "RECENTER"; enabled: app.faceFound && !app.recenterPending; onClicked: app.recenter() }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: app.setupMessage.length > 0
+                                text: app.setupMessage
+                                color: "#92caff"
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "1. Open OpenTrack and select Drive-Sight ATS.ini. Set input to UDP over network and output to freetrack 2.0 Enhanced. Press Start. Only Drive-Sight should use the webcam.\n2. Start tracking here. Look straight ahead and recenter. Confirm the OpenTrack preview follows your head before launching ATS.\n3. In the cab, enable head tracking. If the view locks, stop OpenTrack and restart ATS with tracking off."
+                                wrapMode: Text.WordWrap
+                                color: "#c7d7ea"
+                                font.pixelSize: 13
+                                lineHeight: 1.3
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 86
+                                radius: 7
+                                color: "#0c151e"
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    DataRow { label: "CAMERA"; value: app.lastError || app.status; labelWidth: 125 }
+                                    DataRow { label: "BRIDGE"; value: app.bridgeMessage; labelWidth: 125 }
+                                    DataRow { label: "OUTPUT"; labelWidth: 125
+                                        value: ["Head", "Eyes", "Head + eyes"][app.eyeMode] + "   •   " + app.sentPackets + " packets sent   •   " + (app.headCalibrated ? "Centered" : "Recenter needed") }
+                                }
+                            }
+                            Text { text: "Motion presets   /   " + app.profile; color: "#92a6be"; font.bold: true }
                             Repeater {
                                 model: ["Racing    /    yaw 1.50    pitch 0.75    smoothing 45%",
                                         "Trucking    /    yaw 1.25    pitch 1.00    smoothing 65%",
@@ -1558,7 +1611,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "See COMPATIBILITY.md for the researched protocol support and unverified status of each target game."
+                                text: "Changing presets replaces head tuning. Packet counts indicate local sends only. ATS compatibility is unverified."
                                 color: "#5f7388"
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap

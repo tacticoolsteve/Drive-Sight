@@ -56,6 +56,7 @@ EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face) {
 
 void EyeCalibration::capture() {
     if (step_ < 5 && !collecting_) {
+        attempts_ = 0;
         collecting_ = true;
         rejected_ = false;
         count_ = 0;
@@ -65,6 +66,10 @@ void EyeCalibration::capture() {
 void EyeCalibration::reset() { *this = {}; }
 
 EyeSample EyeCalibration::update(EyeSample sample) {
+    if (collecting_ && ++attempts_ > 90) {
+        rejected_ = true;
+        collecting_ = false;
+    }
     if (!sample) {
         count_ = 0;
         filtered_.reset();
@@ -74,22 +79,31 @@ EyeSample EyeCalibration::update(EyeSample sample) {
         samples_[count_++] = *sample;
         if (count_ < static_cast<int>(samples_.size())) return {};
         collecting_ = false;
-        cv::Point2d average;
-        for (const auto& point : samples_) average += point;
-        average *= 1.0 / samples_.size();
-        for (const auto& point : samples_) {
-            if (cv::norm(point - average) > 0.018) {
-                rejected_ = true;
-                return {};
-            }
+        // Trim the two most extreme samples on each axis to tolerate brief blinks.
+        const auto trimmed = [&](bool horizontal) {
+            std::array<double, 12> values{};
+            for (size_t i = 0; i < values.size(); ++i)
+                values[i] = horizontal ? samples_[i].x : samples_[i].y;
+            std::sort(values.begin(), values.end());
+            double sum = 0;
+            for (int i = 2; i < 10; ++i) sum += values[i];
+            return std::pair{sum / 8, values[9] - values[2]};
+        };
+        const auto [x, dx] = trimmed(true);
+        const auto [y, dy] = trimmed(false);
+        if (std::max(dx, dy) > 0.018) {
+            rejected_ = true;
+            return {};
         }
-        targets_[step_++] = average;
+        targets_[step_++] = {x, y};
         if (step_ < 5) return {};
         // Center, left, right, top, bottom. Reject indistinguishable directions.
         for (int i = 1; i <= 3; i += 2) {
             const auto a = targets_[i] - targets_[0];
             const auto b = targets_[i + 1] - targets_[0];
-            if ((i == 1 ? a.x*b.x : a.y*b.y) >= -0.000006) {
+            const double left = i == 1 ? a.x : a.y;
+            const double right = i == 1 ? b.x : b.y;
+            if (left * right >= 0 || std::min(std::abs(left), std::abs(right)) < 0.003) {
                 reset();
                 rejected_ = true;
                 return {};
@@ -99,11 +113,12 @@ EyeSample EyeCalibration::update(EyeSample sample) {
     if (step_ != 5) return {};
     const auto d = *sample - targets_[0];
     const auto axis = [](double v, double negative, double positive) {
-        return std::clamp(v * positive > 0 ? v / positive : -v / negative, -1.0, 1.0);
+        const double ratio = v * positive > 0 ? v / positive : -v / negative;
+        return std::copysign(std::clamp((std::abs(ratio) - 0.12) / 0.88, 0.0, 1.0), ratio);
     };
     const cv::Point2d mapped(axis(d.x, targets_[1].x-targets_[0].x, targets_[2].x-targets_[0].x),
                              axis(d.y, targets_[4].y-targets_[0].y, targets_[3].y-targets_[0].y));
-    filtered_ = filtered_ ? *filtered_ * 0.75 + mapped * 0.25 : mapped;
+    filtered_ = filtered_ ? *filtered_ * 0.85 + mapped * 0.15 : mapped;
     return filtered_;
 }
 

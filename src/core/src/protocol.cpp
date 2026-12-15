@@ -200,6 +200,7 @@ bool UdpOutput::send(const Pose6D& pose) {
         lastError_ = "UDP send failed";
         return false;
     }
+    lastError_.clear();
     return true;
 }
 

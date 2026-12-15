@@ -304,6 +304,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
              udpPtr = std::move(udp),
              options,
              initialOutputStatus]() mutable {
+                std::uint64_t sentPackets = 0;
                 int activePort = udpPtr ? options.outputPort : 0;
                 EyeCalibration eyes;
                 TrackingPipeline pipeline;
@@ -387,6 +388,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
 
                     const int port = rawImpl->udpPort.load();
                     if (port != activePort) {
+                        sentPackets = 0;
                         activePort = port;
                         everSentOutput = false;
                         udpPtr.reset();
@@ -406,7 +408,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                             everSentOutput = true;
                         }
                         if (everSentOutput) {
-                            udpPtr->send(pipelineResult.pose);
+                            if (udpPtr->send(pipelineResult.pose)) ++sentPackets;
                         }
                     }
 
@@ -476,6 +478,8 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         snapshot.gaze = gaze;
                         snapshot.collectingEyes = eyes.collecting();
                         snapshot.eyeStep = eyes.step();
+                        snapshot.sentPackets = sentPackets;
+                        snapshot.eyeProgress = eyes.progress();
                         snapshot.eyeRejected = eyes.rejected();
                         snapshot.running = rawImpl->running.load();
                         snapshot.cameraConnected = cameraHealthy;
