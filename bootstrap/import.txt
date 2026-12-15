@@ -1,0 +1,2 @@
+url=https://temp.sh/qzSFP/drivesight-source.tar.gz
+sha256=130062dce318717170e1a296504d13a1d27598dfa3f06be61e7da68f40479b65
