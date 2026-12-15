@@ -39,7 +39,6 @@ jobs:
           echo "$sha  $RUNNER_TEMP/drivesight-source.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/drivesight-source.tar.gz" -C .
           rm -rf bootstrap
-          rm -f .github/workflows/bootstrap-import.yml
           mkdir -p assets/models assets/testdata docs/images
           curl -sS -L --fail --retry 3 \
             "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" \
