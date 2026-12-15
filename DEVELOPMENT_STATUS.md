@@ -51,7 +51,7 @@ outstanding.
 | Windows x64 build | `.github/workflows/windows-release.yml` on a GitHub-hosted `windows-latest` runner (`windows-2025-vs2026` image): CMake configure with Ninja + MSVC 19.52 (VS 18 Enterprise), Qt 6.8.3 `msvc2022_64`, official OpenCV 4.12.0 `vc16` package; `DriveSight.exe`, receiver, app and tests built |
 | Windows automated tests | `ctest` 2/2 targets passed: `drive_sight_core_tests` 0.02 s, `drive_sight_vision_tests` 0.27 s |
 | Windows packaging checks | Staged portable startup + full-size screenshot (offscreen platform, Windows system fonts via `QT_QPA_FONTDIR`), UDP receiver `--help`, ZIP creation/extraction/startup, Inno Setup compile, silent install, installed-app startup, silent uninstall, and checksum generation all passed |
-| Release artifact integrity | Downloaded workflow artifact checked: ZIP (127,617,958 bytes) and Setup.exe (85,948,879 bytes) match `SHA256SUMS.txt`; ZIP has the expected top-level `DriveSight-0.1.0-win64` folder, exes, Qt/OpenCV DLLs, model, licenses, and docs. The published release is rebuilt by the publishing run, so use its attached `SHA256SUMS.txt` for final hashes. |
+| Release artifact integrity | Downloaded workflow artifacts checked: ZIP and Setup.exe match `SHA256SUMS.txt`, and the ZIP has the expected top-level `DriveSight-0.1.0-win64` folder, exes, Qt/OpenCV DLLs, model, licenses, and docs. The Windows screenshot was inspected and shows the full 1480x920 layout with real text. The published release is rebuilt by the publishing run, so use its attached `SHA256SUMS.txt` for final hashes. |
 
 ### Static-image vision result
 
