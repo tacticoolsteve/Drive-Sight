@@ -1,6 +1,6 @@
 # Drive-Sight 0.2.0
 
-**Windows x64 validation candidate. Stable publication is on hold.** Drive-Sight
+**[Windows x64 prerelease](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.2.0) for testing. Stable updates skip this version.** Drive-Sight
 uses a webcam to estimate six-axis head movement. Experimental eye controls
 measure both eye regions and map five calibration targets to yaw and pitch.
 Video stays on the PC. The app does not record camera frames.

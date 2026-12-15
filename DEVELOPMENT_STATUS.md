@@ -1,6 +1,6 @@
 # Drive-Sight 0.2.0 development status
 
-Updated 2026-12-15. **Unreleased Windows x64 candidate. Stable release blocked.**
+Updated 2026-12-15. **Windows x64 prerelease. Stable release blocked.**
 The starting point was v0.1.0 at c2b00d9. Prior-release results do not validate
 this candidate. See VALIDATION.md for repeatable acceptance tests.
 
@@ -39,7 +39,7 @@ this candidate. See VALIDATION.md for repeatable acceptance tests.
 
 ## Outstanding gates
 
-Do not tag or publish until successful interactive camera startup, preview
+Hold stable promotion until successful interactive camera startup, preview
 flicker, release and reconnect, head axes, calibration, independent gaze,
 blink and tracking loss, all controls, live UDP, a real game, GPU rendering,
 clean-machine installation and a stability soak have been checked. Any

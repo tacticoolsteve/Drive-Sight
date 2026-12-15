@@ -2,7 +2,7 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
-## [0.2.0] — Unreleased
+## [0.2.0] — Windows prerelease
 
 - Added manual GitHub update checks and SHA-256 verified installer downloads.
 - Added startup timeouts, reduced camera stream changes, simplified navigation
