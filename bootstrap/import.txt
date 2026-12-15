@@ -1,0 +1,2 @@
+url=https://temp.sh/HnSgB/drivesight-source.tar.gz
+sha256=4ab905a2f5820fa878b159f6883460358d2337898b4eaa5cfb9f9d638c60941f
