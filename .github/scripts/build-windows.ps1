@@ -122,10 +122,18 @@ try {
         $tail = (Get-Content $extractLog -Tail 15 -ErrorAction SilentlyContinue) -join " | "
         Stop-Build "OpenCV extraction failed with exit code $LASTEXITCODE. $tail"
     }
-    $opencvCfg = Get-ChildItem $opencvExtract -Recurse -Filter "OpenCVConfig.cmake" | Select-Object -First 1
+    $allConfigs = @(Get-ChildItem $opencvExtract -Recurse -Filter "OpenCVConfig.cmake" -ErrorAction SilentlyContinue)
+    $opencvCfg = $allConfigs |
+        Where-Object { $_.FullName -match "\\build\\x64\\vc\d+\\lib\\OpenCVConfig\.cmake$" } |
+        Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $opencvCfg) {
-        $top = (Get-ChildItem $opencvExtract -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 20 -ExpandProperty FullName) -join " | "
-        Stop-Build "OpenCVConfig.cmake was not found after extraction. Files: $top"
+        $opencvCfg = $allConfigs |
+            Where-Object { $_.FullName -notmatch "\\sources\\" -and (Test-Path (Join-Path $_.DirectoryName "OpenCVModules-release.cmake")) } |
+            Select-Object -First 1
+    }
+    if (-not $opencvCfg) {
+        $found = ($allConfigs | Select-Object -ExpandProperty FullName) -join " | "
+        Stop-Build "A usable OpenCVConfig.cmake was not found after extraction. Candidates: $found"
     }
     $opencvDir = $opencvCfg.Directory.FullName
     $opencvDirCmake = $opencvDir.Replace("\", "/")
