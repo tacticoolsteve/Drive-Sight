@@ -14,6 +14,17 @@ The 0.1.0 build and tests were run on Ubuntu 24.04.5 (Linux x86_64) with:
 | YuNet model | `face_detection_yunet_2023mar.onnx` | MIT | Committed under `assets/models/`; SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
 | Test portrait | Wikimedia thumbnail, 960x1307 | CC BY 3.0, Pete Souza | `assets/testdata/portrait.jpg`; attribution in `assets/testdata/README.md` |
 
+The Windows x64 release workflow was verified on a GitHub-hosted `windows-latest`
+runner (`windows-2025-vs2026` image) with:
+
+| Tool / library | Version used | Notes |
+|---|---|---|
+| Visual Studio | 2026 Enterprise | MSVC 19.52.37029, toolset 14.52.37025 |
+| CMake / Ninja | Runner-provided | Ninja generator in x64 MSVC developer environment |
+| Qt | 6.8.3 `win64_msvc2022_64` | Installed by `jurplel/install-qt-action@v4` |
+| OpenCV | 4.12.0 official Windows package | `opencv-4.12.0-windows.exe`, `vc16` binaries |
+| Packaging | 7-Zip, Inno Setup 6 | Installed through Chocolatey |
+
 Planned but not integrated in 0.1.0: ONNX Runtime (research saw 1.32.0, MIT),
 DirectML execution provider (Windows, separate Microsoft binary license), and
 dense landmarks/eye models. Do not add them without checking license and
@@ -23,30 +34,34 @@ artifact terms. See `THIRD_PARTY_NOTICES.md`.
 
 ### Windows
 
-Prerequisites: Visual Studio 2022 (Desktop C++ workload), CMake 3.24+, Ninja or
-Visual Studio generator, Qt 6.8.x (MSVC 2022 64-bit) with Quick and
-QuickControls2, and OpenCV 4.12 built with `objdetect`, `dnn`, `videoio`,
+Prerequisites: Visual Studio 2022 or newer (Desktop C++ workload), CMake 3.24+,
+Ninja, Qt 6.8.x (MSVC 2022 64-bit) with Quick and QuickControls2, and the
+official OpenCV 4.12.0 Windows package with `objdetect`, `dnn`, `videoio`,
 `calib3d`, `imgproc`, and `imgcodecs`. The project does not hardcode machine
-paths.
+paths. Run these commands from an x64 MSVC developer prompt:
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64;C:/opencv/build"
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" `
+  -DOpenCV_DIR="C:/opencv/build/x64/vc16/lib"
 cmake --build build
 ctest --test-dir build --output-on-failure
-.\build\Release\DriveSight.exe
+.\build\DriveSight.exe
 ```
 
-With Ninja instead of Visual Studio, the output is `.\build\DriveSight.exe`.
+With Ninja, the app is `.\build\DriveSight.exe`. With a multi-config Visual
+Studio generator it is `.\build\Release\DriveSight.exe`; pass `--config Release`
+to `cmake --build` and `-C Release` to `ctest`.
 The Windows build also compiles `src/app/windows_app.rc` (icon and version
 information) and links Media Foundation (`mf`, `mfplat`, `mfreadwrite`,
 `mfuuid`, `ole32`, `propsys`) plus WinSock (`ws2_32`).
 
 If CMake cannot find a component, pass its directory explicitly, for example
-`-DOpenCV_DIR=C:/opencv/build` or `-DQt6_DIR=C:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6`.
-The Windows Media Foundation camera enumeration and MSMF/DirectShow capture code
-is present but **has not been compiled or tested** in this environment. Expect
-to fix small compile issues on the first Windows build.
+`-DOpenCV_DIR=C:/opencv/build/x64/vc16/lib` or
+`-DQt6_DIR=C:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6`. The Windows build compiles
+and passes CTest on the CI runner, and the packaged app passes automated startup
+checks. Media Foundation camera enumeration and MSMF/DirectShow capture still
+need validation with a physical webcam; the runner has no camera.
 
 ### Linux
 
@@ -124,8 +139,10 @@ or game compatibility. Keep that distinction in every status report.
 ### QML smoke test
 
 `DriveSight --smoke-test` sets the offscreen platform and software renderer
-when needed, loads `Main.qml`, waits, and exits. It fails with a nonzero exit
-code if the QML root fails to load.
+when `QT_QPA_PLATFORM` is not set, loads `Main.qml`, waits, and exits. It fails
+with a nonzero exit code if the QML root fails to load. On Windows CI the
+staged-package check sets `QT_QPA_PLATFORM=windows` so the screenshot renders
+with real Windows fonts; the ZIP and installer checks use `offscreen`.
 
 Optional developer-only screenshot hook:
 
@@ -159,38 +176,45 @@ The receiver was validated independently with a Python UDP sender: it printed
 ## Windows release packaging
 
 `.github/workflows/windows-release.yml` builds the Windows x64 release on a
-GitHub-hosted `windows-latest` runner:
+GitHub-hosted `windows-latest` runner. It is started manually with
+`workflow_dispatch` (it does not run on push):
 
 1. Installs Qt 6.8.3 (`win64_msvc2022_64`) and downloads the official OpenCV
    4.12.0 Windows package.
-2. Configures with the Visual Studio 17 2022 x64 generator, builds, and runs
-   `ctest` (core and vision tests).
+2. Loads the MSVC developer environment through `vswhere` / `VsDevCmd.bat`
+   (Visual Studio 2022 if installed, otherwise the newest Visual Studio C++
+   toolchain such as 2026), configures with Ninja, builds, and runs `ctest`
+   (core and vision tests).
 3. Stages `DriveSight.exe`, `drive_sight_udp_receiver.exe`, OpenCV DLLs, Qt
-   runtime/QML modules via `windeployqt`, MSVC runtime DLLs, model assets, and
-   licenses. Stages the offscreen `qoffscreen` plugin for the smoke test.
-4. Smoke-tests the staged app, creates `DriveSight-0.1.0-win64.zip`, extracts
-   and smoke-tests the ZIP.
+   runtime/QML modules via `windeployqt` (including `qwindows`), MSVC runtime
+   DLLs, model assets, licenses, and docs. Copies the offscreen
+   `qoffscreen` plugin for the later startup checks.
+4. Runs a startup check of the staged app with `QT_QPA_PLATFORM=windows` and
+   the Qt software renderer (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the
+   release screenshot), creates `DriveSight-0.1.0-win64.zip`, extracts it, and
+   smoke-tests the extracted app in offscreen mode.
 5. Builds `DriveSight-0.1.0-Setup.exe` with Inno Setup
    (`packaging/windows/Drive-Sight.iss`), silently installs it to a temporary
    folder, smoke-tests the installed app, and verifies uninstall.
 6. Writes `SHA256SUMS.txt` and uploads the release files as workflow artifacts.
 
-A push to `main` builds and checks without publishing. Run the workflow
-manually with `publish_release=true` (Actions → Windows Release → Run workflow)
-to create the `v0.1.0` GitHub release with the ZIP, installer, checksums, and
-Windows smoke-test screenshot. The installer is unsigned; Windows SmartScreen
-may warn on first launch.
+Run the workflow manually with `publish_release=false` to build and check
+without publishing, or with `publish_release=true` (Actions → Windows Release →
+Run workflow) to create the `v0.1.0` GitHub release with the ZIP, installer,
+checksums, and Windows screenshot. The installer is unsigned; Windows
+SmartScreen may warn on first launch.
 
-Manual Windows build equivalent (PowerShell, from a VS 2022 developer prompt
-with `QT_ROOT` pointing at Qt 6.8.3 msvc2022_64 and `OPENCV_DIR` at the OpenCV
-build folder):
+Manual Windows build and packaging is done by the same script (from an x64
+MSVC developer prompt with `QT_ROOT` pointing at Qt 6.8.3 msvc2022_64 and
+`OPENCV_DIR` at the OpenCV `build/x64/vc16/lib` folder):
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT" `
-  -DQt6_DIR="$env:QT_ROOT/lib/cmake/Qt6" -DOpenCV_DIR="$env:OPENCV_DIR"
-cmake --build build --config Release --parallel 2
-ctest --test-dir build -C Release --output-on-failure
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH="$env:QT_ROOT" `
+  -DOpenCV_DIR="$env:OPENCV_DIR"
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+.\build\DriveSight.exe
 ```
 
 ## Manual validation procedure (webcam and in-game)

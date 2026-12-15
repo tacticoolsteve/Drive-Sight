@@ -33,6 +33,7 @@ Published as a GitHub release with a Windows x64 portable ZIP and installer.
   - native Windows desktop packaging: application icon and version resource,
     GUI entry point, portable ZIP build, Inno Setup installer, GitHub Actions
     Windows release workflow with automated staged/ZIP/installer smoke checks
+    (verified end to end on a Windows runner for 0.1.0)
   - Dashboard with preview, start/stop, camera selector, confidence, FPS,
     latency, dropped frames, 3D orientation canvas, six-axis readouts, output
     status
@@ -60,11 +61,15 @@ Published as a GitHub release with a Windows x64 portable ZIP and installer.
 - No physical webcam or display in the development container: live capture,
   live tracking quality, live calibration, and measured runtime performance are
   unverified. Static-image detection and synthetic PnP pass.
-- Windows-specific code (Media Foundation enumeration, MSMF/DirectShow backend,
-  WinSock socket path) is written but has not been compiled in this environment.
+- Windows builds, CTest, and automated packaged-app checks pass on a GitHub
+  Actions Windows runner, but Media Foundation webcam capture and live
+  tracking/reconnect have not been tested with physical hardware.
+- Real desktop/GPU rendering was not tested; automated checks use Qt software
+  rendering (offscreen, and the native Windows platform for the screenshot).
+- The Windows installer is unsigned, so SmartScreen may warn on first launch.
 - FreeTrack serialization exists, but the Windows shared-memory writer and
   client compatibility are not implemented. TrackIR NPClient is not implemented.
 - Eye/gaze tracking, combined mode, response curve editor, game profiles,
-  global hotkeys, camera driver controls, and packaging are not implemented.
+  global hotkeys, and camera driver controls are not implemented.
 - In-game compatibility has not been verified for any game.
 - No overall license for Drive-Sight's own source code has been chosen.

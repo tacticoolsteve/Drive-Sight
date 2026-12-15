@@ -189,8 +189,9 @@ request.
 
 Device enumeration reads `/sys/class/video4linux` names on Linux, Media
 Foundation friendly names on Windows, and falls back to probing indices 0–4.
-Windows Media Foundation code is implemented but has not been compiled or
-tested in this environment.
+Windows Media Foundation enumeration and the MSMF/DirectShow capture path
+compile and link on the Windows CI runner, but have not been exercised with a
+physical camera.
 
 ## Game output
 

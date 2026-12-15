@@ -216,10 +216,15 @@ try {
         }
     }
 
+    if (-not (Test-Path "$dist\platforms\qwindows.dll")) {
+        Stop-Build "windeployqt did not deploy platforms\qwindows.dll"
+    }
+
     New-Item -ItemType Directory -Force -Path "$dist\assets" | Out-Null
     Copy-Item -Recurse "assets\models" "$dist\assets\models"
     Copy-Item -Recurse "assets\licenses" "$dist\assets\licenses"
     Copy-Item README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md $dist
+    # The offscreen plugin is used for the later ZIP and installer startup checks.
     $offscreen = Join-Path $qtRoot "plugins\platforms\qoffscreen.dll"
     if (Test-Path $offscreen) {
         New-Item -ItemType Directory -Force -Path "$dist\platforms" | Out-Null
@@ -229,8 +234,9 @@ try {
     # Hide the build-tree model so the smoke tests prove the packaged assets resolve.
     if (Test-Path "build\assets") { Rename-Item "build\assets" "assets-unused" }
 
-    # Smoke-test the staged portable build before packaging.
-    $env:QT_QPA_PLATFORM = "offscreen"
+    # Smoke-test the staged portable build before packaging. Use the native Windows
+    # platform so the screenshot renders with real Windows fonts.
+    $env:QT_QPA_PLATFORM = "windows"
     $env:QT_QUICK_BACKEND = "software"
     $env:DRIVESIGHT_SMOKE_SCREENSHOT = Join-Path $release "DriveSight-0.1.0-screenshot.png"
     $p = Start-Process -FilePath "$dist\DriveSight.exe" -ArgumentList "--smoke-test" -WorkingDirectory $dist -PassThru -Wait

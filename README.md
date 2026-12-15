@@ -45,16 +45,17 @@ Implemented in the code base:
 
 Not implemented yet: eye/gaze tracking, combined eye/head tracking, graphical
 response-curve editing, game profiles, TrackIR/FreeTrack client adapters,
-global hotkeys, camera exposure/brightness/contrast controls, and packaging.
-The Eye Tracking, Response Curves, and Game Profiles pages state this directly;
-they contain no simulated tracking data or fake controls.
+global hotkeys, and camera exposure/brightness/contrast controls. The Eye
+Tracking, Response Curves, and Game Profiles pages state this directly; they
+contain no simulated tracking data or fake controls.
 
 **Validation boundary:** automated tests and headless QML smoke tests pass in
-the Linux development container described in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
-That container has no physical webcam and no display. Live webcam tracking,
-live calibration, Windows builds, and in-game behavior have not yet been
-verified. See [COMPATIBILITY.md](COMPATIBILITY.md) for the game-support
-research and its unverified status.
+the Linux development container, and the Windows x64 workflow builds, tests,
+and smoke-tests the portable ZIP and installer on a GitHub-hosted Windows
+runner. Neither environment has a physical webcam. Live webcam tracking, live
+calibration, real-display/GPU rendering, and in-game behavior remain
+unverified. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for details and
+[COMPATIBILITY.md](COMPATIBILITY.md) for the game-support research.
 
 ## Technology
 
@@ -78,20 +79,23 @@ Prerequisites: CMake 3.24+, a C++20 compiler, OpenCV 4.x with `objdetect`,
 `dnn`, `calib3d`, and `videoio`, and Qt 6.5+ with Quick, QuickControls2, Qml,
 and Gui. The verified development versions are Qt 6.8.3 and OpenCV 4.12.0.
 
-Windows (Qt and OpenCV installed, paths adjusted for your system):
+Windows (from an x64 MSVC developer prompt, with Qt and the official OpenCV
+Windows package extracted, paths adjusted for your system):
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64;C:/opencv/build"
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" `
+  -DOpenCV_DIR="C:/opencv/build/x64/vc16/lib"
 cmake --build build
 ctest --test-dir build --output-on-failure
 .\build\DriveSight.exe
 ```
 
-With the Visual Studio generator, binaries are under `build\Release\DriveSight.exe`.
-The release workflow (`.github/workflows/windows-release.yml`) shows the full
-Windows packaging steps: Qt deployment, OpenCV runtime, model, ZIP, and Inno
-Setup installer.
+With a Visual Studio generator (multi-config), binaries are under
+`build\Release\DriveSight.exe`. The release workflow
+(`.github/workflows/windows-release.yml`) shows the full Windows packaging
+steps: Qt deployment with `windeployqt`, OpenCV runtime, MSVC runtime, model,
+ZIP, and Inno Setup installer.
 
 Linux (with dependencies installed in standard paths):
 

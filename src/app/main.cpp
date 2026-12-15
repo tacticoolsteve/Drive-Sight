@@ -53,7 +53,10 @@ int main(int argc, char** argv) {
     }
 
     if (smokeTest) {
-        std::cout << "Drive-Sight QML smoke test started; window loaded in offscreen mode\n";
+        const QByteArray smokePlatform = qgetenv("QT_QPA_PLATFORM");
+        std::cout << "Drive-Sight QML smoke test started; window loaded using "
+                  << (smokePlatform.isEmpty() ? "default" : smokePlatform.constData())
+                  << " platform\n";
         const QString screenshotPath = qEnvironmentVariable("DRIVESIGHT_SMOKE_SCREENSHOT");
         if (!screenshotPath.isEmpty()) {
             const QString page = qEnvironmentVariable("DRIVESIGHT_SMOKE_PAGE");

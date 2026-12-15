@@ -49,11 +49,13 @@ SHA-256 hash.
 
 The release workflow builds and tests this version on a Windows runner:
 
-- Core math/protocol tests and the vision test suite pass.
-- The staged portable app and the silently installed app both pass a headless
-  Qt interface startup check.
-- The ZIP is extracted and checked; the installer is installed, launched, and
-  uninstalled cleanly.
+- Core math/protocol tests and the vision test suite pass (2/2 CTest targets).
+- The staged portable app passes an automated Qt interface startup check with
+  software rendering and produces the screenshot above on the native Windows
+  platform.
+- The ZIP is extracted and smoke-tested; the installer is silently installed,
+  the installed app is smoke-tested, and it is uninstalled cleanly.
+- The attached `SHA256SUMS.txt` lists the SHA-256 hashes of the ZIP and Setup.exe.
 
 **Not verified:** live webcam capture and tracking quality on a physical
 camera. The release runner has no webcam, so real-time tracking, calibration

@@ -27,9 +27,11 @@ continue without the chat history.
 
 ## Environment facts
 
-- Primary target is Windows x64 with a standard webcam; Linux is the current
-  development/CI environment. The sandbox has no webcam, display server, Windows
-  compiler, or game installs. Offscreen Qt software rendering works.
+- Primary target is Windows x64 with a standard webcam; Linux is the local
+  development environment and GitHub Actions supplies the Windows x64 build
+  runner. Neither environment has a physical webcam, so live capture/tracking
+  remains unverified. The Linux sandbox has no display server, Windows compiler,
+  or game installs; offscreen Qt software rendering works.
 - Dependency setup in this sandbox lives under ignored `.tools/` (Qt 6.8.3,
   static OpenCV 4.12.0, Python venv with CMake/Ninja/aqtinstall, sysroot libs).
   `.tools/` is local tooling and must not be committed.
@@ -80,11 +82,12 @@ smoke test honest: it verifies QML loading, not live tracking.
 - `.github/workflows/windows-release.yml` builds and tests the Windows x64
   package on GitHub Actions: Qt 6.8.3 (MSVC 2022), OpenCV 4.12.0 official
   binaries, MSVC runtime, windeployqt, ZIP, and Inno Setup installer
-  (`packaging/windows/Drive-Sight.iss`). It smoke-tests the staged folder, the
-  extracted ZIP, and the silently installed app.
-- Pushing to `main` runs checks without publishing. A manual `workflow_dispatch`
-  with `publish_release=true` creates the `v0.1.0` GitHub release after all
-  build and package checks pass.
+  (`packaging/windows/Drive-Sight.iss`). It smoke-tests the staged folder (native
+  Windows platform + software renderer for the screenshot), the extracted ZIP,
+  and the silently installed app (offscreen platform).
+- The workflow is manual `workflow_dispatch` only (no push trigger). Use
+  `publish_release=false` to build/check; `publish_release=true` creates the
+  `v0.1.0` GitHub release after all build and package checks pass.
 - The app executable is named `DriveSight` (`DriveSight.exe` on Windows). The
   diagnostic receiver stays `drive_sight_udp_receiver`.
 - GitHub API commits and build runs are the release route from this environment;

@@ -14,6 +14,9 @@ live webcam or in-game validation has occurred; see `DEVELOPMENT_STATUS.md`.
 - [done] Native Qt 6 Quick desktop shell with all ten navigation sections
 - [done] Camera discovery and capture layer (Linux sysfs/V4L2, Windows Media
   Foundation enumeration, OpenCV capture)
+- [done] Windows x64 release build, portable ZIP, Inno Setup installer, and
+  GitHub Actions build/smoke-test workflow
+- [partial] Windows Media Foundation camera capture validation on hardware
 - [done] Live camera capture path with format requests, reconnect attempts, and
   newest-frame-wins worker design
 - [done] YuNet facial landmark detector wrapper (CPU OpenCV DNN)
@@ -22,7 +25,6 @@ live webcam or in-game validation has occurred; see `DEVELOPMENT_STATUS.md`.
   status/error fields
 - [done] Core and vision automated tests, diagnostic UDP receiver
 - [partial] Live webcam validation (no webcam in the development container)
-- [partial] Windows build and Media Foundation compile validation
 - [partial] Camera exposure/brightness/contrast controls
 
 ## Phase 2 — Functional Head Tracking
@@ -90,10 +92,11 @@ live webcam or in-game validation has occurred; see `DEVELOPMENT_STATUS.md`.
 
 ## Phase 6 — Distribution
 
-- [planned] Windows release build and portable package
-- [planned] Installer and dependency bundling
-- [planned] Deployment of Qt plugins, QML modules, OpenCV/model assets, and
+- [done] Windows release build and portable package
+- [done] Installer and dependency bundling
+- [done] Deployment of Qt plugins, QML modules, OpenCV/model assets, and
   license texts
-- [planned] User documentation and quick-start guide
-- [planned] GitHub release workflow
+- [done] User documentation and quick-start guide
+- [done] GitHub release workflow
 - [planned] Final license selection for Drive-Sight's own source code
+- [planned] Code signing for the Windows installer

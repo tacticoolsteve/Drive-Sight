@@ -4,9 +4,10 @@ Last updated: 2026-12-15
 Version: 0.1.0
 Release: [GitHub release v0.1.0](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.1.0)
 Current phase: Phase 1 foundation largely complete; Phase 2 head-tracking
-pipeline partially delivered. The application builds and runs headlessly here,
-and the head-tracking math/vision path passes automated tests. Physical webcam
-and in-game validation are still outstanding.
+pipeline partially delivered. The Linux headless build/tests pass, and the
+Windows x64 workflow builds, tests, and packages the app on a GitHub-hosted
+runner. Physical webcam, real-display/GPU, and in-game validation are still
+outstanding.
 
 ## Implemented features
 
@@ -28,22 +29,29 @@ and in-game validation are still outstanding.
   landmarks/mirror, output protocol/port, persisted QSettings; live 3D
   orientation canvas; six-axis readouts; diagnostics; explicit unavailable
   notices for Eye Tracking, Response Curves, and Game Profiles.
+- Windows desktop packaging: application icon and version resource, GUI entry
+  point, portable ZIP, Inno Setup installer, and a GitHub Actions Windows
+  release workflow.
 - Diagnostic tool `drive_sight_udp_receiver`.
 - Tests: `drive_sight_core_tests` (8 checks) and `drive_sight_vision_tests`
   (synthetic PnP and static-image YuNet/PnP).
 - Model assets, licenses, test portrait attribution, interface screenshots,
   and all required project documentation plus `THIRD_PARTY_NOTICES.md`.
 
-## Verified working in this environment
+## Verified working
 
 | Item | Evidence |
 |---|---|
-| Release build of core, vision, app, tools, tests | `cmake --build build-app --parallel 2` exited 0; no compiler warnings/errors in build log |
-| Core tests | 2/2 ctest targets pass; core checks: rotation round-trip, response curve, One Euro filter, axis shaping, neutral calibration, tracking loss recovery, OpenTrack serialization, FreeTrack serialization |
-| Vision tests | Synthetic PnP recovers known pose; YuNet detects the static test portrait and solvePnP returns a valid pose |
+| Linux release build of core, vision, app, tools, tests | `cmake --build build-app --parallel 2` exited 0; no compiler warnings/errors in build log |
+| Linux core tests | 2/2 ctest targets pass; core checks: rotation round-trip, response curve, One Euro filter, axis shaping, neutral calibration, tracking loss recovery, OpenTrack serialization, FreeTrack serialization |
+| Linux vision tests | Synthetic PnP recovers known pose; YuNet detects the static test portrait and solvePnP returns a valid pose |
 | OpenTrack UDP byte serialization | Covered by core test; diagnostic receiver decoded an independently sent 48-byte packet and printed `x=12.500 y=-3.250 z=4.750 yaw=15.000 pitch=-5.000 roll=2.500` |
-| QML interface loading | `DriveSight --smoke-test` exited 0 for every page index 0–9 in offscreen/software mode (Linux build); Windows CI smoke tests cover the packaged app |
-| Layout rendering | Offscreen screenshots inspected for all ten pages; main panels, controls, canvas, and unavailable-state messages render |
+| Linux QML interface loading | `DriveSight --smoke-test` exited 0 for every page index 0–9 in offscreen/software mode |
+| Linux layout rendering | Offscreen screenshots inspected for all ten pages; main panels, controls, canvas, and unavailable-state messages render |
+| Windows x64 build | `.github/workflows/windows-release.yml` on a GitHub-hosted `windows-latest` runner (`windows-2025-vs2026` image): CMake configure with Ninja + MSVC 19.52 (VS 18 Enterprise), Qt 6.8.3 `msvc2022_64`, official OpenCV 4.12.0 `vc16` package; `DriveSight.exe`, receiver, app and tests built |
+| Windows automated tests | `ctest` 2/2 targets passed: `drive_sight_core_tests` 0.02 s, `drive_sight_vision_tests` 0.27 s |
+| Windows packaging checks | Staged portable startup + screenshot, UDP receiver `--help`, ZIP creation/extraction/startup, Inno Setup compile, silent install, installed-app startup, silent uninstall, and checksum generation all passed |
+| Release artifact integrity | Downloaded workflow artifact checked: ZIP (127,617,958 bytes) and Setup.exe (85,948,879 bytes) match `SHA256SUMS.txt`; ZIP has the expected top-level `DriveSight-0.1.0-win64` folder, exes, Qt/OpenCV DLLs, model, licenses, and docs. The published release is rebuilt by the publishing run, so use its attached `SHA256SUMS.txt` for final hashes. |
 
 ### Static-image vision result
 
@@ -64,30 +72,38 @@ lighting, glasses, or motion.
 ## Unverified features and environment limits
 
 - **Live webcam capture and tracking:** no `/dev/video*` or physical camera in
-  the container. Capture, reconnect, live metrics, live preview, and live
-  calibration have not been exercised with hardware.
+  the Linux container or on the Windows runner. Capture, reconnect, live
+  metrics, live preview, and live calibration have not been exercised with
+  hardware.
+- **Windows camera path:** Media Foundation enumeration, MSMF/DirectShow capture,
+  and WinSock UDP now compile and link on Windows, but they have not been run
+  against a physical webcam or live OpenTrack receiver.
 - **Real-world pose accuracy/stability:** untested with a driver, seating
   distance, glasses, or varying lighting. The generic 5-point face model and
   fixed 60° FOV camera assumption are approximations.
 - **OpenTrack UDP end-to-end from the app:** receiver works against a synthetic
   packet; live samples from the engine and OpenTrack ingestion are untested.
-- **Windows build:** Media Foundation enumeration, MSMF/DirectShow paths, WinSock
-  UDP path, and Windows resource/asset copy have not been compiled. Linux was
-  the only compiler used.
-- **Real display/GPU rendering:** only Qt offscreen software rendering was
-  exercised; no X11/Wayland/Windows desktop or GPU acceleration was tested.
+- **Real display/GPU rendering:** Linux checks used Qt offscreen software
+  rendering. Windows CI uses Qt software rendering on the Windows runner
+  (native `windows` platform for the staged screenshot, offscreen for ZIP and
+  installer startup checks). No physical interactive desktop session, real
+  GPU acceleration, or multi-monitor/high-DPI check was done.
 - **In-game compatibility:** none tested. See `COMPATIBILITY.md`; all rows are
   unverified and no game-side adapter beyond generic OpenTrack UDP exists.
 - **Not implemented:** eye/gaze tracking, combined mode, curve editor UI, game
   profiles, FreeTrack shared-memory writer, TrackIR NPClient, global hotkeys,
-  controller support, camera exposure/brightness/contrast controls, installer
-  and packaging.
+  controller support, camera exposure/brightness/contrast controls.
+- **Project license:** no overall license for Drive-Sight's own source code has
+  been selected. Third-party notices and license texts are bundled.
 
 ## Known bugs and limitations
 
 - No known crash or failing automated test in the verified paths above.
-- Windows compilation risk is the largest immediate unknown: Windows-only code
-  is written but unbuilt. First Windows build may require API/include fixes.
+- The Windows installer is not code-signed, so Windows SmartScreen may warn on
+  first launch. Verify the attached `SHA256SUMS.txt` hash.
+- The portable ZIP and installer bundle the MSVC runtime used by the build
+  (MSVC 14.52 / `Microsoft.VC145.CRT` in the 0.1.0 CI run). The installer
+  requires Windows 10 or 11 x64.
 - Camera reconnect state logic was tightened so the capture thread clears
   `cameraConnected` on every failed read and the processor reads an atomic
   capture-health flag; it still has not been tested by unplugging hardware.
@@ -112,12 +128,22 @@ lighting, glasses, or motion.
   game memory access, or anti-cheat bypass.
 - All settings stored locally via QSettings. No telemetry, accounts, cloud
   processing, or recording.
+- Windows packages are built with CMake + Ninja in the MSVC developer
+  environment, Qt deployment via `windeployqt`, and Inno Setup for the
+  installer.
 
 ## Dependency versions
 
-- Verified build: GCC 13.3.0, CMake 4.5.1 (pip), Ninja 1.13.2, Qt 6.8.3,
+- Linux verified build: GCC 13.3.0, CMake 4.5.1 (pip), Ninja 1.13.2, Qt 6.8.3,
   OpenCV 4.12.0 (static build of core/imgproc/imgcodecs/calib3d/objdetect/dnn/videoio),
   Ubuntu 24.04.5 x86_64.
+- Windows CI verified build (GitHub-hosted `windows-latest`, image
+  `windows-2025-vs2026`): Visual Studio 2026 Enterprise, MSVC 19.52.37029
+  (toolset 14.52.37025), runner CMake + Ninja, Qt 6.8.3 `win64_msvc2022_64`
+  via `jurplel/install-qt-action@v4`, official OpenCV 4.12.0 Windows package
+  (`vc16` binaries at `opencv/build/x64/vc16/lib`), 7-Zip and Inno Setup 6 via
+  Chocolatey. Hosted runner images change over time; the exact 0.1.0 versions
+  are in the Actions run log.
 - YuNet model `face_detection_yunet_2023mar.onnx`, SHA-256
   `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`.
 - Planned/not installed: ONNX Runtime, DirectML, SimConnect SDK. See
@@ -138,27 +164,37 @@ ctest --test-dir build --output-on-failure
 
 In this container the working tree is `build-app`, configured with local
 `.tools/Qt/6.8.3/gcc_64` and `.tools/opencv`; `.tools` and `build*` are ignored.
+On Windows, run from an x64 MSVC developer prompt and pass
+`-DOpenCV_DIR=C:/opencv/build/x64/vc16/lib` plus your Qt prefix.
 
 ## Test results (2026-12-15)
 
-- Build: exit 0; no warnings/errors in `build-app` log.
+- Linux build: exit 0; no warnings/errors in `build-app` log.
 - `ctest --test-dir build-app --output-on-failure`: 2/2 passed, 0.13 s.
-- Core checks: 8/8 passed (listed above).
-- Vision checks: all passed; static result above; camera enumeration returned 0
-  devices.
+- Linux core checks: 8/8 passed (listed above).
+- Linux vision checks: all passed; static result above; camera enumeration
+  returned 0 devices.
 - UDP receiver: independent 48-byte packet decoded correctly and reported
   `Received 1 packet(s), 48 byte(s)`.
-- QML smoke test: exit 0 on pages 0, 1, 2, 3, 4, 5, 6, 7, 8, 9.
-- Not run: physical webcam session, Windows compile/runtime, live OpenTrack
-  session, in-game tests, long-duration soak.
+- Linux QML smoke test: exit 0 on pages 0, 1, 2, 3, 4, 5, 6, 7, 8, 9.
+- Windows Release workflow (manual dispatch): build, `ctest` 2/2, staged
+  portable smoke test + screenshot, ZIP extraction + smoke test, Inno Setup
+  build, silent install, installed smoke test, uninstall, and checksums passed.
+  Artifacts downloaded and checked locally for expected files and matching
+  SHA-256 hashes.
+- Not run: physical webcam session, Windows Media Foundation webcam test, live
+  OpenTrack session, real GPU/display session, in-game tests, long-duration
+  soak.
 
 ## Outstanding tasks and exact next steps
 
-1. **Windows hardware validation.** Configure/build with MSVC + Qt 6.8.3 +
-   OpenCV 4.12. Fix any compile issues in `camera.cpp` / `protocol.cpp` Windows
-   branches. Connect a webcam and follow `DEVELOPMENT.md` "Live webcam
-   validation". Record real FPS, latency, dropped frames, and reconnect results
-   here.
+1. **Windows hardware validation.** The Windows build and packaging are
+   verified; hardware capture is not. Connect a webcam on a physical Windows
+   machine and follow `DEVELOPMENT.md` "Live webcam validation": confirm Media
+   Foundation enumeration, MSMF/DirectShow capture, 720p/1080p and 30/60 FPS
+   negotiation, reconnect after unplug, live preview/landmarks, calibration, and
+   OpenTrack UDP output. Record real FPS, latency, dropped frames, and
+   reconnect results here.
 2. **Live pose verification.** With the webcam, confirm canonical axis signs
    and calibration behavior, then improve the face model or move to dense
    landmarks with a verified license. Add per-camera intrinsic calibration and
@@ -180,7 +216,6 @@ In this container the working tree is `build-app`, configured with local
 6. **Phase 3 in-game verification.** Validate one target title at a time through
    its actual supported protocol; update `COMPATIBILITY.md` with game version,
    settings, axes, and limitations only after testing.
-7. **Phase 6 packaging.** Choose the project source license, bundle Qt runtime
-   and QML modules with LGPL compliance, include OpenCV/model/license notices,
-   and create reproducible portable/installer builds. No push or release without
-   explicit authorization.
+7. **Licensing and release hardening.** Choose the project source license;
+   consider code-signing the installer and adding reproducible-build checks for
+   future releases.
