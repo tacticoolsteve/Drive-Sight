@@ -1,13 +1,15 @@
 #pragma once
 #include <QNetworkAccessManager>
 #include <QObject>
-#include <QTemporaryFile>
+
 #include <functional>
-#include <memory>
+
 
 class Updater final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString notes MEMBER notes_ NOTIFY changed)
+    Q_INVOKABLE void manual();
     Q_PROPERTY(int stage READ stage NOTIFY changed)
 public:
     QString message() const { return message_; }
@@ -22,6 +24,7 @@ private:
     QString message_;
     QString version_;
     QByteArray digest_;
-    std::unique_ptr<QTemporaryFile> file_;
+    QString path_, notes_;
+    qint64 size_ = 0;
     int stage_ = 0;
 };

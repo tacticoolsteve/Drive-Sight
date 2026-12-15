@@ -87,6 +87,7 @@ void drawTrackingOverlay(cv::Mat& image, const FaceDetection& detection) {
 struct TrackingEngine::Impl {
     std::atomic<int> udpPort{0};
     std::atomic<int> eyeCommand{0};
+    std::atomic<bool> paused{false};
     std::atomic<int> eyeMode{0};
     std::atomic<bool> running{false};
     std::atomic<bool> stopRequested{false};
@@ -192,6 +193,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
     updateOutput(options.outputProtocol, options.outputPort);
     impl.epoch = Clock::now();
     impl.eyeCommand = 0;
+    impl.paused = false;
     impl.eyeMode = 0;
     impl.running = true;
     impl.stopRequested = false;
@@ -403,7 +405,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                             }
                         }
                     }
-                    if (udpPtr && udpPtr->isOpen() && (mode != 1 || gaze)) {
+                    if (!rawImpl->paused.load() && udpPtr && udpPtr->isOpen() && (mode != 1 || gaze)) {
                         if (pipelineResult.pose.valid) {
                             everSentOutput = true;
                         }
@@ -601,6 +603,7 @@ void TrackingEngine::resetEyes() {
     impl_->eyeMode = 0;
     impl_->eyeCommand = 2;
 }
+void TrackingEngine::setPaused(bool paused) { impl_->paused = paused; }
 void TrackingEngine::setEyeMode(int mode) { impl_->eyeMode = std::clamp(mode, 0, 2); }
 
 void TrackingEngine::requestRecenter() {

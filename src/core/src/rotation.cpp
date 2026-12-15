@@ -38,10 +38,10 @@ Vec3 operator*(const RotationMatrix& rotation, const Vec3& vector) {
 
 RotationMatrix cameraRotationFromCanonical(const EulerAnglesDeg& angles) {
     // Camera-frame order: Rz(roll) * Ry(yaw) * Rx(pitch).
-    // Canonical signs are opposite for yaw and roll because they turn toward
-    // the driver's right, while the camera frame's axes point right/down.
-    const double yaw = -angles.yawDeg * kDegToRad;
-    const double pitch = angles.pitchDeg * kDegToRad;
+    // Nose points along -Z. Turning right moves it toward image -X,
+    // looking up toward -Y. Right tilt lowers the image-left ear.
+    const double yaw = angles.yawDeg * kDegToRad;
+    const double pitch = -angles.pitchDeg * kDegToRad;
     const double roll = -angles.rollDeg * kDegToRad;
 
     const double cy = std::cos(yaw);
@@ -73,8 +73,8 @@ EulerAnglesDeg canonicalFromCameraRotation(const RotationMatrix& rotation) {
     const double rollCam = std::atan2(rotation.at(1, 0), rotation.at(0, 0));
 
     EulerAnglesDeg result;
-    result.yawDeg = -yawCam * kRadToDeg;
-    result.pitchDeg = pitchCam * kRadToDeg;
+    result.yawDeg = yawCam * kRadToDeg;
+    result.pitchDeg = -pitchCam * kRadToDeg;
     result.rollDeg = -rollCam * kRadToDeg;
     return result;
 }

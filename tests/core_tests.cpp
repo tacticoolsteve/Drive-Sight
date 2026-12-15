@@ -130,14 +130,18 @@ void testRotationRoundTrip() {
     // Positive canonical yaw turns the nose toward the driver's right, which
     // is the camera's negative X direction.
     const RotationMatrix yawRight = cameraRotationFromCanonical({30.0, 0.0, 0.0});
-    const Vec3 forward = yawRight * Vec3{0.0, 0.0, 1.0};
+    const Vec3 forward = yawRight * Vec3{0.0, 0.0, -1.0};
     CHECK(forward.x < -0.49);
-    CHECK_NEAR(forward.z, std::cos(30.0 * kDegToRad), 1e-9);
+    CHECK_NEAR(forward.z, -std::cos(30.0 * kDegToRad), 1e-9);
 
     // Positive pitch looks up: the nose moves toward camera negative Y.
     const RotationMatrix pitchUp = cameraRotationFromCanonical({0.0, 30.0, 0.0});
-    const Vec3 pitchForward = pitchUp * Vec3{0.0, 0.0, 1.0};
+    const Vec3 pitchForward = pitchUp * Vec3{0.0, 0.0, -1.0};
     CHECK(pitchForward.y < -0.49);
+    const auto rightEar = cameraRotationFromCanonical({0, 0, 30}) * Vec3{-1, 0, 0};
+    CHECK(rightEar.y > 0.49);
+    const auto actual = cameraToCanonicalTranslation({-1,-2,-3});
+    CHECK(actual.x == 1 && actual.y == 2 && actual.z == 3);
 
     const Vec3 camera = canonicalToCameraTranslation({12.0, 34.0, 56.0});
     CHECK_NEAR(camera.x, -12.0, 1e-12);

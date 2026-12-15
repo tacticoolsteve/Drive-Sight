@@ -2,6 +2,13 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## [0.2.2] — Maintenance
+
+- Fixed Windows Setup file locking, handoff and update diagnostics.
+- Added optional global shortcuts and pause with session calibration retained.
+- Corrected yaw and pitch geometry and added X/Y/Z inversion preferences.
+- Install manually once from earlier versions.
+
 ## [0.2.1] — 2026-12-15
 
 - Added Game Setup with a separate OpenTrack UDP profile for ATS, recenter

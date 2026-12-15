@@ -52,7 +52,7 @@ continue without the chat history.
   frame slot, preview overlay, UDP output, `EngineSnapshot`).
 - `src/app`: `AppController` bridges QML to the engine, persists settings via
   QSettings (`DriveSight` / `Drive-Sight`), polls snapshots every 33 ms.
-  `Main.qml` has nine pages; use the inline components in that file.
+  `Main.qml` has ten pages; use the inline components in that file.
 - Canonical pose: yaw right positive, pitch up positive, roll toward right
   shoulder positive, X right, Y up, Z forward (mm), all relative to neutral.
   See `ARCHITECTURE.md` for camera conversions.

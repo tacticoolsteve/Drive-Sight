@@ -43,6 +43,7 @@ ApplicationWindow {
     property color cWarn: "#f5b455"
     property color cDanger: "#ff6b75"
     property int currentPage: 0
+    onCurrentPageChanged: if (currentPage !== 9 && hotkeys.recording >= 0) hotkeys.record(-1)
     property var navModel: [
         { title: "Dashboard" },
         { title: "Head Tracking" },
@@ -52,7 +53,7 @@ ApplicationWindow {
         { title: "Game Setup" },
         { title: "Camera" },
         { title: "Settings" },
-        { title: "Diagnostics" }
+        { title: "Diagnostics" }, { title: "Hotkeys" }
 
     ]
 
@@ -607,10 +608,15 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillHeight: true }
-
+                DsButton { Layout.fillWidth: true; visible: app.tracking; text: app.paused ? "Resume output" : "Pause output"; onClicked: app.shortcut(1) }
+                DsButton { Layout.fillWidth: true; visible: updates.notes.length > 0; text: "Release notes"; onClicked: releaseNotes.open() }
+                DsButton { Layout.fillWidth: true; visible: updates.message.length > 0 && updates.stage !== 1; text: "Manual download"; onClicked: updates.manual() }
                 Text {
                     Layout.fillWidth: true
                     text: updates.message
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     visible: text.length > 0
                     wrapMode: Text.WordWrap
                     color: "#9fb7ce"
@@ -683,7 +689,7 @@ ApplicationWindow {
                                        : "#5d7084"
                             }
                             Text {
-                                text: app.status
+                                text: app.paused ? "Output paused" : app.status
                                 color: "#c8d5e3"
                                 font.pixelSize: 11
                                 font.letterSpacing: 0.3
@@ -1994,7 +2000,61 @@ ApplicationWindow {
                     }
                 }
 
+                Item {
+                    Panel {
+                        anchors.fill: parent; anchors.margins: 18
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(680, parent.width - 60)
+                            spacing: 14
+                            Text { text: "Global hotkeys"; font.pixelSize: 22; color: window.cText }
+                            Text { text: "Optional • Click a binding and press a shortcut. Escape cancels."; color: window.cMuted }
+                            Repeater {
+                                model: ["Start / stop tracking", "Pause / resume output", "Recenter", "Toggle head tracking", "Toggle eye tracking"]
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { Layout.fillWidth: true; text: modelData; color: window.cText; font.pixelSize: 14 }
+                                    DsButton {
+                                        Layout.preferredWidth: 210
+                                        primary: hotkeys.recording === index
+                                        text: primary ? "Press keys…" : hotkeys.bindings[index]
+                                        onClicked: hotkeys.record(index)
+                                    }
+                                    DsButton { text: "Clear"; onClicked: hotkeys.clear(index) }
+                                }
+                            }
+                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cWarn; text: hotkeys.feedback }
+                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cMuted
+                                text: "Pause keeps the webcam and calibration active while suspending game output. Complete eye calibration before enabling eyes. Turning off the last active input pauses output." }
+                            Text { text: "Axis inversion"; font.pixelSize: 16; color: window.cText }
+                            RowLayout {
+                                spacing: 32
+                                DsCheck { label: "Invert yaw"; checked: app.invertYaw; onToggledByUser: function(v) { app.invertYaw = v } }
+                                DsCheck { label: "Invert pitch"; checked: app.invertPitch; onToggledByUser: function(v) { app.invertPitch = v } }
+                                DsCheck { label: "Invert roll"; checked: app.invertRoll; onToggledByUser: function(v) { app.invertRoll = v } }
+                            }
+                            RowLayout {
+                                spacing: 32
+                                DsCheck { label: "Invert X"; checked: app.invertX; onToggledByUser: function(v) { app.invertX = v } }
+                                DsCheck { label: "Invert Y"; checked: app.invertY; onToggledByUser: function(v) { app.invertY = v } }
+                                DsCheck { label: "Invert Z"; checked: app.invertZ; onToggledByUser: function(v) { app.invertZ = v } }
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    Dialog {
+        id: releaseNotes
+        anchors.centerIn: parent
+        width: 620; height: 480; modal: true
+        title: "Release notes"
+        standardButtons: Dialog.Close
+        ScrollView {
+            anchors.fill: parent
+            TextArea { text: updates.notes; readOnly: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText }
         }
     }
 

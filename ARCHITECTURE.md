@@ -111,7 +111,7 @@ Drive-Sight's canonical pose, exposed to the UI and protocols, is:
 - `+Z`: forward toward the screen in millimetres.
 
 `cameraRotationFromCanonical()` builds a camera-frame rotation using
-`Rz(-roll) * Ry(-yaw) * Rx(pitch)`. `canonicalFromCameraRotation()` extracts the
+`Rz(-roll) * Ry(yaw) * Rx(-pitch)`. `canonicalFromCameraRotation()` extracts the
 angles back. Camera-to-canonical translation negates all three components
 because the camera faces the driver: the driver's right is camera `-X`, up is
 camera `-Y`, and forward toward the screen is camera `-Z`.

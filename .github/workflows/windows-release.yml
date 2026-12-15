@@ -32,6 +32,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Drive-Sight-0.2.1-Windows
+          name: Drive-Sight-0.2.2-Windows
           path: release/*
           if-no-files-found: warn

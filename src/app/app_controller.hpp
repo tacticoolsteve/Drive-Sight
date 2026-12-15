@@ -27,6 +27,10 @@ class AppController : public QObject {
     Q_PROPERTY(QString setupMessage MEMBER setupMessage_ NOTIFY stateChanged)
     Q_PROPERTY(double sentPackets MEMBER sentPackets_ NOTIFY snapshotChanged)
     Q_PROPERTY(QString profile MEMBER profile_ NOTIFY settingsChanged)
+    Q_PROPERTY(bool paused MEMBER paused_ NOTIFY stateChanged)
+    Q_PROPERTY(bool invertX READ invertX WRITE setInvertX NOTIFY settingsChanged)
+    Q_PROPERTY(bool invertY READ invertY WRITE setInvertY NOTIFY settingsChanged)
+    Q_PROPERTY(bool invertZ READ invertZ WRITE setInvertZ NOTIFY settingsChanged)
     Q_PROPERTY(bool tracking READ tracking NOTIFY stateChanged)
     Q_PROPERTY(bool hasCamera READ hasCamera NOTIFY stateChanged)
     Q_PROPERTY(bool cameraConnected READ cameraConnected NOTIFY stateChanged)
@@ -182,6 +186,13 @@ public:
     void setRollDeadzone(double value);
     void setInvertYaw(bool invert);
     void setInvertPitch(bool invert);
+    Q_INVOKABLE void shortcut(int action);
+    bool invertX() const { return headSettings_.x.invert; }
+    void setInvertX(bool value);
+    bool invertY() const { return headSettings_.y.invert; }
+    void setInvertY(bool value);
+    bool invertZ() const { return headSettings_.z.invert; }
+    void setInvertZ(bool value);
     void setInvertRoll(bool invert);
 
     Q_INVOKABLE void applyPreset(int preset);
@@ -236,6 +247,8 @@ private:
     std::shared_ptr<drivesight::vision::TrackingEngine> engine_;
     QTimer pollTimer_;
 
+    bool paused_ = false;
+    int disabledMode_ = -1;
     bool tracking_ = false;
     bool cameraConnected_ = false;
     QString status_ = "Stopped";

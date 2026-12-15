@@ -1,6 +1,6 @@
-# Drive-Sight 0.2.1
+# Drive-Sight 0.2.2
 
-**[Windows x64 release](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.2.1). Live camera and game compatibility remain unverified.** Drive-Sight
+**[Windows x64 release](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.2.2). Live camera and game compatibility remain unverified.** Drive-Sight
 uses a webcam to estimate six-axis head movement. Experimental eye controls
 measure both eye regions and map five calibration targets to yaw and pitch.
 Video stays on the PC. The app does not record camera frames.
@@ -14,10 +14,10 @@ Python and a separate OpenCV installation are unnecessary.
 
 1. Compare the SHA-256 of the downloaded file with its line in
    `SHA256SUMS.txt`. In PowerShell run
-   `Get-FileHash .\Drive-Sight-0.2.1-*.exe, .\Drive-Sight-0.2.1-*.zip`
+   `Get-FileHash .\Drive-Sight-0.2.2-*.exe, .\Drive-Sight-0.2.2-*.zip`
    for the files you have. Stop if a hash differs.
-2. Run the unsigned per-user installer `Drive-Sight-0.2.1-Setup.exe`, or
-   extract **all** of `Drive-Sight-0.2.1-Windows-x64.zip` into a new folder.
+2. Run the unsigned per-user installer `Drive-Sight-0.2.2-Setup.exe`, or
+   extract **all** of `Drive-Sight-0.2.2-Windows-x64.zip` into a new folder.
    Open `DriveSight.exe`. Keep its DLLs, plugins, QML and assets together.
 3. Remove an installed copy through Windows Installed apps. For a portable
    copy, close the app and delete its extracted folder. Both editions share
@@ -90,3 +90,21 @@ Portable folders are left unchanged.
 If startup times out, close other camera apps and enable desktop camera access
 under Windows camera privacy settings. Refresh, select the webcam by name,
 and retry at 720p / 30 FPS. If a driver remains busy, reconnect the webcam.
+
+## Hotkeys and direction
+
+Open Hotkeys, select an unassigned action, press a key or combination,
+or press Escape to cancel. Clear removes a shortcut. Windows may reserve
+some combinations. Pause stops outgoing motion packets and keeps capture,
+filters and calibration active. Switching off the last input pauses output.
+Calibrate gaze before enabling it. Use the six inversion switches for head
+motion. Check old yaw and pitch overrides after updating and avoid a second
+inversion in OpenTrack. Preview mirroring affects the image only.
+
+## Installing 0.2.2
+
+Close older versions and run Setup manually once. Choose the same folder.
+The updater in 0.2.1 can lock its own download. Later checks show release
+notes and verify the named Setup executable before handing off to Windows.
+Local update diagnostics are in the application's Updates/update.log under
+Local AppData. Session-only calibration ends on stop or exit as before.

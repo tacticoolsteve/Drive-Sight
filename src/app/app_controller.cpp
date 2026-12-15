@@ -159,6 +159,9 @@ void AppController::loadSettings() {
     headSettings_.yaw.invert = settings.value(QStringLiteral("head/invertYaw"), false).toBool();
     headSettings_.pitch.invert = settings.value(QStringLiteral("head/invertPitch"), false).toBool();
     headSettings_.roll.invert = settings.value(QStringLiteral("head/invertRoll"), false).toBool();
+    headSettings_.x.invert = settings.value(QStringLiteral("head/invertX"), false).toBool();
+    headSettings_.y.invert = settings.value(QStringLiteral("head/invertY"), false).toBool();
+    headSettings_.z.invert = settings.value(QStringLiteral("head/invertZ"), false).toBool();
 }
 
 void AppController::configureTruck() {
@@ -212,6 +215,9 @@ void AppController::saveHeadSettings() {
     settings.setValue(QStringLiteral("head/invertYaw"), headSettings_.yaw.invert);
     settings.setValue(QStringLiteral("head/invertPitch"), headSettings_.pitch.invert);
     settings.setValue(QStringLiteral("head/invertRoll"), headSettings_.roll.invert);
+    settings.setValue(QStringLiteral("head/invertX"), headSettings_.x.invert);
+    settings.setValue(QStringLiteral("head/invertY"), headSettings_.y.invert);
+    settings.setValue(QStringLiteral("head/invertZ"), headSettings_.z.invert);
 }
 
 void AppController::refreshCamerasInternal() {
@@ -434,6 +440,25 @@ void AppController::setInvertPitch(bool invert) {
     emit settingsChanged();
 }
 
+void AppController::setInvertX(bool value) {
+    headSettings_.x.invert = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+void AppController::setInvertY(bool value) {
+    headSettings_.y.invert = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+void AppController::setInvertZ(bool value) {
+    headSettings_.z.invert = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
 void AppController::setInvertRoll(bool invert) {
     if (invert == headSettings_.roll.invert) {
         return;
@@ -532,8 +557,43 @@ void AppController::synchronizeEngine() {
     std::thread(std::move(operation)).detach();
 }
 
+void AppController::shortcut(int action) {
+    if (action == 0) { tracking_ ? stopTracking() : startTracking(); return; }
+    if (!tracking_) return;
+    if (action == 2) { recenter(); return; }
+    if (action == 1) {
+        paused_ = !paused_;
+        disabledMode_ = -1;
+    } else if (action == 3 || action == 4) {
+        const int component = action - 3;
+        if (component == 1 && eyeStep_ != 5) {
+            calibrationMessage_ = "Complete eye calibration before enabling gaze.";
+            emit stateChanged();
+            return;
+        }
+        if (disabledMode_ >= 0) {
+            paused_ = false;
+            disabledMode_ = -1;
+            changeEyeMode(component);
+        } else if (eyeMode_ == component) {
+            disabledMode_ = component;
+            paused_ = true;
+        } else {
+            changeEyeMode(eyeMode_ == 2 ? 1 - component : 2);
+        }
+    } else return;
+    engine_->setPaused(paused_);
+    emit stateChanged();
+}
+
 void AppController::changeEyeMode(int mode) {
     if (mode < 0 || mode > 2 || (mode && eyeStep_ != 5)) return;
+    if (disabledMode_ >= 0) {
+        paused_ = false;
+        disabledMode_ = -1;
+        engine_->setPaused(false);
+        emit stateChanged();
+    }
     eyeMode_ = mode;
     engine_->setEyeMode(mode);
     emit settingsChanged();
@@ -578,6 +638,8 @@ void AppController::stopTracking() {
 }
 
 void AppController::resetLiveReadings() {
+    paused_ = false;
+    disabledMode_ = -1;
     eyeStep_ = eyeMode_ = 0;
     collectingEyes_ = eyesVisible_ = eyeRejected_ = false;
     eyeProgress_ = 0;
@@ -672,6 +734,7 @@ void AppController::pollEngine() {
         }
         if (tracking_) {
             const auto current = buildEngineOptions();
+            engine_->setPaused(paused_);
             engine_->updateOutput(current.outputProtocol, current.outputPort);
             engine_->updateSettings(headSettings_);
             engine_->updatePreviewOptions(landmarksVisible_, mirrorPreview_);

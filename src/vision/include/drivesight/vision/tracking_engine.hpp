@@ -88,6 +88,7 @@ public:
     void requestRecenter();
     void captureEyes();
     void resetEyes();
+    void setPaused(bool paused);
     void setEyeMode(int mode);
 
     static std::vector<CameraDeviceInfo> enumerateCameras();

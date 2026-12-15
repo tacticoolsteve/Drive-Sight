@@ -2,7 +2,7 @@
 ; Built by .github/workflows/windows-release.yml.
 
 #define MyAppName "Drive-Sight"
-#define MyAppVersion "0.2.1"
+#define MyAppVersion "0.2.2"
 #define MyAppPublisher "Drive-Sight"
 #define MyAppExeName "DriveSight.exe"
 
@@ -44,9 +44,15 @@ Name: "{autoprograms}\Drive-Sight"; Filename: "{app}\DriveSight.exe"; Check: not
 Name: "{autodesktop}\Drive-Sight"; Filename: "{app}\DriveSight.exe"; Tasks: desktopicon; Check: not SkipRegistration
 
 [Run]
-Filename: "{app}\DriveSight.exe"; Description: "{cm:LaunchProgram,Drive-Sight}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DriveSight.exe"; Description: "{cm:LaunchProgram,Drive-Sight}"; Flags: nowait postinstall skipifsilent; Check: not IsUpdate
+Filename: "{app}\DriveSight.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:DRIVESIGHTUPDATE|0}') = '1';
+end;
+
 function SkipRegistration: Boolean;
 begin
   Result := ExpandConstant('{param:NOREGISTRATION|0}') = '1';

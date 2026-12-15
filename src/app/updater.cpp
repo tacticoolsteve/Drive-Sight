@@ -6,7 +6,36 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
-#include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QDesktopServices>
+#include <QDateTime>
+#include <QtEndian>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
+namespace {
+bool validSetup(const QByteArray& bytes, qint64 size, const QByteArray& digest) {
+    if (bytes.size() != size || size < 256 || !bytes.startsWith("MZ")) return false;
+    const auto offset = qFromLittleEndian<quint32>(bytes.constData() + 60);
+    return offset >= 64 && offset <= size - 24 &&
+        bytes.mid(offset, 4) == QByteArray("PE\0\0", 4) &&
+        QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() == digest;
+}
+
+void logUpdate(const QString& path, const QString& result) {
+    QFile log(QFileInfo(path).dir().filePath("update.log"));
+    if (log.open(QIODevice::Append | QIODevice::Text))
+        log.write((QDateTime::currentDateTimeUtc().toString(Qt::ISODate) + " " +
+                   path + " " + result + "\n").toUtf8());
+}
+}
+
+void Updater::manual() {
+    QDesktopServices::openUrl(QUrl("https://github.com/tacticoolsteve/Drive-Sight/releases/latest"));
+}
 #include <QRegularExpression>
 #include <QVersionNumber>
 
@@ -39,18 +68,51 @@ void Updater::get(const QString& url, qint64 limit, std::function<void(QByteArra
 void Updater::advance() {
     if (stage_ == 1) return;
     if (stage_ == 3) {
-        if (!file_->seek(0) || QCryptographicHash::hash(file_->readAll(), QCryptographicHash::Sha256).toHex() != digest_) {
-            show(0, "Installer verification failed.");
+        QFile input(path_);
+        if (!input.open(QIODevice::ReadOnly) || input.size() != size_ ||
+            !validSetup(input.readAll(), size_, digest_)) {
+            logUpdate(path_, "Final verification failed: " + input.errorString());
+            show(0, "Installer missing or changed. Download again.");
             return;
         }
-        const auto path = file_->fileName();
-        file_->close();
-        if (!QProcess::startDetached(path, QStringList{})) {
-            show(0, "Could not open Setup.");
+        input.close();
+#ifdef _WIN32
+        const auto native = QDir::toNativeSeparators(path_).toStdWString();
+        SHELLEXECUTEINFOW launch{};
+        launch.cbSize = sizeof(launch);
+        launch.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        launch.lpFile = native.c_str();
+        launch.lpVerb = L"open";
+        launch.lpParameters = L"/DRIVESIGHTUPDATE=1";
+        launch.nShow = SW_SHOWNORMAL;
+        for (;;) {
+            if (ShellExecuteExW(&launch)) break;
+            const auto code = GetLastError();
+            const auto reason = QString("ShellExecuteExW %1 (%2) %3")
+                .arg(QString::fromWCharArray(launch.lpVerb)).arg(code)
+                .arg(QString::fromStdString(std::system_category().message(code)));
+            logUpdate(path_, reason);
+            if (code == ERROR_ELEVATION_REQUIRED && launch.lpVerb[0] == L'o') {
+                launch.lpVerb = L"runas";
+                continue;
+            }
+            show(3, reason + ". Retry or use Manual download.");
             return;
         }
-        file_->setAutoRemove(false);
-        QCoreApplication::quit();
+        const DWORD wait = launch.hProcess ? WaitForSingleObject(launch.hProcess, 300) : WAIT_OBJECT_0;
+        if (wait == WAIT_FAILED) logUpdate(path_, QString("Wait failed %1").arg(GetLastError()));
+        DWORD exitCode = 0;
+        if (launch.hProcess && wait == WAIT_OBJECT_0 && GetExitCodeProcess(launch.hProcess, &exitCode))
+            logUpdate(path_, QString("Installer exited early %1").arg(exitCode));
+        const bool started = wait == WAIT_TIMEOUT;
+        if (launch.hProcess) CloseHandle(launch.hProcess);
+        logUpdate(path_, "ShellExecuteExW " + QString::fromWCharArray(launch.lpVerb) +
+                  (started ? " started" : " no active process"));
+        if (started) QCoreApplication::quit();
+        else show(3, "Setup ended early. Retry or use Manual download.");
+#else
+        show(0, "Windows Setup requires Windows.");
+#endif
         return;
     }
     if (stage_ == 2) {
@@ -58,19 +120,25 @@ void Updater::advance() {
         const auto base = "https://github.com/tacticoolsteve/Drive-Sight/releases/download/v" + version_ + "/";
         const auto name = "Drive-Sight-" + version_ + "-Setup.exe";
         get(base + name, 256 * 1024 * 1024, [this](QByteArray data) {
-            if (QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex() != digest_) {
+            if (!validSetup(data, size_, digest_)) {
                 show(0, "Installer checksum mismatch. Update cancelled.");
                 return;
             }
-            file_ = std::make_unique<QTemporaryFile>(QDir::tempPath() + "/Drive-Sight-XXXXXX.exe");
-            if (!file_->open() || file_->write(data) != data.size() || !file_->flush()) {
-                show(0, "Could not save the installer.");
+            const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Updates";
+            path_ = folder + "/Drive-Sight-" + version_ + "-Setup.exe";
+            QSaveFile output(path_);
+            if (!QDir().mkpath(folder) || !output.open(QIODevice::WriteOnly) ||
+                output.write(data) != data.size() || !output.commit()) {
+                logUpdate(path_, output.errorString());
+                show(0, "Cannot save Setup. " + output.errorString());
                 return;
             }
+            logUpdate(path_, "Verified size, PE and SHA-256");
             show(3, "Verified. Setup closes this app and installs a Windows copy. Portable folders stay unchanged.");
         });
         return;
     }
+    notes_.clear();
     show(1, "Checking GitHub…");
     get("https://api.github.com/repos/tacticoolsteve/Drive-Sight/releases/latest", 2000000, [this](QByteArray data) {
         const auto release = QJsonDocument::fromJson(data).object();
@@ -91,6 +159,9 @@ void Updater::advance() {
             if (asset["name"].toString() != name) continue;
             const auto digest = asset["digest"].toString();
             if (!QRegularExpression("^sha256:[0-9a-f]{64}$").match(digest).hasMatch()) break;
+            size_ = asset["size"].toInteger();
+            if (size_ < 256 || size_ > 256 * 1024 * 1024) break;
+            notes_ = release["body"].toString().left(12000);
             digest_ = digest.mid(7).toLatin1();
             show(2, "Version " + version_ + " available");
             return;

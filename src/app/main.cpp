@@ -1,5 +1,6 @@
 #include "app_controller.hpp"
 #include "updater.hpp"
+#include "hotkeys.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #include <dwmapi.h>
@@ -62,9 +63,11 @@ int main(int argc, char** argv) {
         }
     }
     AppController controller;
+    Hotkeys hotkeys(controller);
     Updater updater;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("updates", &updater);
+    engine.rootContext()->setContextProperty("hotkeys", &hotkeys);
     engine.addImageProvider(QStringLiteral("frame"), new FrameImageProvider(&controller));
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
 
