@@ -10,7 +10,7 @@
 - **Planned / theoretical** — plausible based on the game's engine or
   community mods, but not verified.
 
-Drive-Sight 0.1.0 implements an **OpenTrack-compatible UDP output** and the
+Drive-Sight 0.2.0 implements an **OpenTrack-compatible UDP output** and the
 **byte serialization** for FreeTrack 2.0 shared memory. It does **not** yet
 implement a FreeTrack shared-memory writer, a TrackIR NPClient-compatible DLL,
 or SimConnect output. OpenTrack UDP is normally consumed by OpenTrack or a
@@ -72,7 +72,7 @@ secondary sources as leads to verify in the actual game build; do not turn
   and [proto-ft writer](https://github.com/opentrack/opentrack/blob/master/proto-ft/ftnoir_protocol_ft.cpp).
 - Games typically expect `freetrackclient.dll`/`freetrackclient64.dll` and/or a
   registry path (`HKCU\Software\Freetrack\FreetrackClient\Path`). Drive-Sight
-  0.1.0 only builds and tests the byte array; it does not create the mapping,
+  0.2.0 only builds and tests the byte array; it does not create the mapping,
   write the registry, or ship client DLLs.
 
 ### TrackIR NPClient (not implemented)

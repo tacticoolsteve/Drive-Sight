@@ -1,0 +1,71 @@
+name: Publish verified Windows candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: "Windows Release run ID of the tested candidate"
+        required: true
+        type: string
+      checksums_sha256:
+        description: "SHA-256 of the reviewed SHA256SUMS.txt"
+        required: true
+        type: string
+      validated:
+        description: "All release gates in VALIDATION.md passed for these exact files"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: inputs.validated && github.ref == 'refs/tags/v0.2.0'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check source, artifacts and release availability
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run }}
+          MANIFEST_HASH: ${{ inputs.checksums_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'Invalid run ID' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.path -ne '.github/workflows/windows-release.yml' -or
+              $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success' -or
+              $run.head_sha -ne (git rev-parse HEAD)) { throw 'Candidate source or workflow mismatch' }
+          gh run download $env:RUN_ID --name Drive-Sight-0.2.0-Windows --dir candidate
+          if ($LASTEXITCODE) { throw 'Artifact download failed' }
+          Set-Location candidate
+          if ((Get-FileHash SHA256SUMS.txt).Hash -ne $env:MANIFEST_HASH) { throw 'Unapproved manifest' }
+          $assets = @('Drive-Sight-0.2.0-Windows-x64.zip', 'Drive-Sight-0.2.0-Setup.exe')
+          $manifest = @(Get-Content SHA256SUMS.txt)
+          if ($manifest.Count -ne 2) { throw 'Unexpected checksum count' }
+          foreach ($asset in $assets) {
+            if ($manifest -notcontains "$((Get-FileHash $asset).Hash.ToLowerInvariant())  $asset") {
+              throw "Hash mismatch for $asset"
+            }
+          }
+          $tag = 'v0.2.0'
+          $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name'
+          if ($LASTEXITCODE -or @($releases) -contains $tag) { throw 'Release exists or check failed' }
+          gh release create $tag --verify-tag --draft --title 'Drive-Sight v0.2.0' --notes-file ../.github/release-notes-0.2.0.md @assets SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Could not create draft with assets' }
+          gh release edit $tag --draft=false --latest
+          if ($LASTEXITCODE) { throw 'Could not publish draft' }
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases"
+          Invoke-WebRequest "$base/tag/$tag" -Method Head | Out-Null
+          foreach ($asset in ($assets + 'SHA256SUMS.txt')) {
+            Invoke-WebRequest "$base/download/$tag/$asset" -OutFile "download-$asset"
+            if ((Get-FileHash "download-$asset").Hash -ne (Get-FileHash $asset).Hash) {
+              throw "Public download mismatch for $asset"
+            }
+          }

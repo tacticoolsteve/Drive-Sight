@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Drive-Sight 0.1.0 uses the following third-party components. No overall license
+Drive-Sight 0.2.0 uses the following third-party components. No overall license
 has yet been selected for Drive-Sight's own source code. This file records
 dependency licenses and obligations found during development; review it again
 before any binary distribution or release.
@@ -65,7 +65,7 @@ before any binary distribution or release.
 - TrackIR NPClient: not included. NaturalPoint SDK and TrackIR software are
   proprietary; Drive-Sight does not redistribute them.
 
-## Planned or optional components (not included in 0.1.0)
+## Planned or optional components (not included in 0.2.0)
 
 - **ONNX Runtime** — MIT; candidate for non-OpenCV inference backends. Would
   require including its MIT license and binary notices.
@@ -80,3 +80,21 @@ before any binary distribution or release.
 The sandbox used Python packages `cmake` (BSD-3-Clause), `ninja` (Apache-2.0),
 and `aqtinstall` (LGPL-3.0) only as local build tooling under ignored `.tools/`.
 They are not part of Drive-Sight or any release artifact.
+
+## Windows runtime distribution
+
+The candidate uses dynamic Qt 6.8.3 DLLs and QML plugins. Users may replace
+them with compatible builds and debug modifications. See the bundled LGPL
+and [GPL terms](assets/licenses/GPL-3.0.txt). Qt source archives for this
+version are at https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+(qtbase, qtdeclarative and qtsvg). Review corresponding source availability
+and third-party component notices before public distribution.
+
+OpenCV is supplied as opencv_world4120.dll. No FFmpeg video plugin, debug
+OpenCV runtime or additional eye weights are shipped. Eye localization uses
+the MIT-licensed YuNet model followed by local image processing.
+
+The x64 Visual C++ 14.44 runtime, Microsoft D3D compiler, DXIL and DXCompiler
+are Microsoft components distributed under their applicable redistributable
+terms. Inno Setup builds the unsigned installer. No development toolchain
+is included in the installed application.

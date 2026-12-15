@@ -2,6 +2,17 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## [0.2.0] — Unreleased
+
+- Added experimental eye-region measurements, five-point session calibration,
+  eyes-only and combined output, and manual Racing, Trucking and Flight presets.
+- Moved startup and shutdown to a worker, retained preview images during reload,
+  and decoupled UDP configuration from camera restarts.
+- Kept Windows capture on Media Foundation to preserve camera selection.
+  Reconnect checks device identity when the OS provides it.
+- Added packaged-model loading to smoke tests, portable x64 naming, a per-user
+  installer and candidate-only manual CI. See VALIDATION.md for open gates.
+
 ## [0.1.0] — 2026-12-15
 
 First development checkpoint and Windows preview release: Phase 1 foundation

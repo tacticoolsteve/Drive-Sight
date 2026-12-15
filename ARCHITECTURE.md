@@ -50,7 +50,7 @@ docs/images/                 Rendered interface captures
 
 ```text
 Camera device
-   │ OpenCV VideoCapture (capture thread, MSMF/DirectShow on Windows, V4L2 on Linux)
+   │ OpenCV VideoCapture (capture thread, MSMF on Windows, V4L2 on Linux)
    ▼
 Single-slot pending frame (newest frame wins; old pending frame is counted as dropped)
    │ condition variable
@@ -181,7 +181,7 @@ model. Per-camera intrinsics and robust dense landmarks are future work.
 
 ### Camera management
 
-`Camera::open()` tries MSMF then DirectShow on Windows, V4L2 on Linux, and
+`Camera::open()` tries MSMF on Windows, V4L2 on Linux, and
 AVFoundation on macOS. It requests MJPEG, the selected resolution and FPS, and a
 buffer size of one, then performs a probe read to reject devices that open but
 deliver no frames. The actual negotiated format is reported separately from the
@@ -189,7 +189,7 @@ request.
 
 Device enumeration reads `/sys/class/video4linux` names on Linux, Media
 Foundation friendly names on Windows, and falls back to probing indices 0–4.
-Windows Media Foundation enumeration and the MSMF/DirectShow capture path
+Windows Media Foundation enumeration and the MSMF capture path
 compile and link on the Windows CI runner, but have not been exercised with a
 physical camera.
 
@@ -212,7 +212,7 @@ DataID, camera dimensions, yaw/pitch/roll in radians, X/Y/Z in millimetres, raw
 pose fields, marker points, and the legacy trailer. FreeTrack defines positive
 yaw and roll to the left, so the serializer negates canonical yaw and roll.
 Tests verify byte offsets and values. The Windows shared-memory writer and
-client-side DLL integration are not implemented in 0.1.0.
+client-side DLL integration are not implemented in 0.2.0.
 
 ### TrackIR NPClient (not implemented)
 
@@ -236,7 +236,7 @@ pitch, and roll values.
 The app controller exposes typed Q_PROPERTY readings and settings plus
 Q_INVOKABLE actions (`startTracking`, `stopTracking`, `refreshCameras`,
 `recenter`, `resetHeadSettings`). Preview options update atomics live; camera,
-protocol, and output changes restart an active engine; head-shaping controls
+resolution and frame rate changes restart an active engine. UDP changes apply on the processing thread; head-shaping controls
 forward settings to the running pipeline without a restart. Settings persist
 through `QSettings` under organization `DriveSight`, application `Drive-Sight`.
 
@@ -268,3 +268,17 @@ through `QSettings` under organization `DriveSight`, application `Drive-Sight`.
    and protocol serialization are tested without camera hardware.
 5. **Genuine controls only.** Pages for not-yet-built features are explicitly
    marked unavailable instead of presenting inert controls.
+
+## Eye measurements and output
+
+On the processing thread, YuNet locates two eye regions. A contrast-weighted
+dark-pixel centroid is projected onto the eye-line axes and divided by eye
+separation. A five-point calibration uses twelve samples per target, rejects
+unstable or indistinguishable samples and maps the result to normalized axes.
+A low-pass filter smooths the result. Head motion and blinks can contaminate
+the measurement. No dedicated iris network or blink classifier is present.
+
+Eyes-only maps horizontal and vertical movement to ±25° and ±15° and skips
+UDP on missing measurements. Combined mode adds up to ±10° and ±6° to head
+output. The controller serializes engine transitions with a future polled by
+the GUI timer. Windows device identifiers remain in memory for reconnect.

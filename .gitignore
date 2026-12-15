@@ -13,3 +13,24 @@ aqtinstall.log
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local settings, private captures and diagnostics
+.env
+.env.*
+*.pfx
+*.key
+*.pem
+*.ini
+*.log
+*.dmp
+*.pdb
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+calibration/
+calibration*.json
+recordings/
+captures/
+local-settings/

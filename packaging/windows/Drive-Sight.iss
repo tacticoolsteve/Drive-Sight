@@ -2,7 +2,7 @@
 ; Built by .github/workflows/windows-release.yml.
 
 #define MyAppName "Drive-Sight"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "Drive-Sight"
 #define MyAppExeName "DriveSight.exe"
 
@@ -16,7 +16,9 @@ DefaultDirName={autopf}\Drive-Sight
 DefaultGroupName=Drive-Sight
 DisableProgramGroupPage=yes
 OutputDir=..\..\release
-OutputBaseFilename=DriveSight-0.1.0-Setup
+OutputBaseFilename=Drive-Sight-{#MyAppVersion}-Setup
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoProductVersion={#MyAppVersion}.0
 SetupIconFile=..\..\src\app\assets\DriveSight.ico
 UninstallDisplayIcon={app}\DriveSight.exe
 Compression=lzma2/ultra64
@@ -24,7 +26,8 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+CreateUninstallRegKey=not SkipRegistration
 MinVersion=10.0
 
 [Languages]
@@ -34,11 +37,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\DriveSight-0.1.0-win64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\Drive-Sight-{#MyAppVersion}-Windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Drive-Sight"; Filename: "{app}\DriveSight.exe"
-Name: "{autodesktop}\Drive-Sight"; Filename: "{app}\DriveSight.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Drive-Sight"; Filename: "{app}\DriveSight.exe"; Check: not SkipRegistration
+Name: "{autodesktop}\Drive-Sight"; Filename: "{app}\DriveSight.exe"; Tasks: desktopicon; Check: not SkipRegistration
 
 [Run]
 Filename: "{app}\DriveSight.exe"; Description: "{cm:LaunchProgram,Drive-Sight}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function SkipRegistration: Boolean;
+begin
+  Result := ExpandConstant('{param:NOREGISTRATION|0}') = '1';
+end;

@@ -2,7 +2,7 @@
 
 ## Verified toolchain and dependencies
 
-The 0.1.0 build and tests were run on Ubuntu 24.04.5 (Linux x86_64) with:
+The historical 0.1.0 build and tests were run on Ubuntu 24.04.5 (Linux x86_64) with:
 
 | Tool / library | Version used | Source / license | Notes |
 |---|---|---|---|
@@ -25,7 +25,7 @@ runner (`windows-2025-vs2026` image) with:
 | OpenCV | 4.12.0 official Windows package | `opencv-4.12.0-windows.exe`, `vc16` binaries |
 | Packaging | 7-Zip, Inno Setup 6 | Installed through Chocolatey |
 
-Planned but not integrated in 0.1.0: ONNX Runtime (research saw 1.32.0, MIT),
+Planned but not integrated in 0.2.0: ONNX Runtime (research saw 1.32.0, MIT),
 DirectML execution provider (Windows, separate Microsoft binary license), and
 dense landmarks/eye models. Do not add them without checking license and
 artifact terms. See `THIRD_PARTY_NOTICES.md`.
@@ -60,12 +60,12 @@ If CMake cannot find a component, pass its directory explicitly, for example
 `-DOpenCV_DIR=C:/opencv/build/x64/vc16/lib` or
 `-DQt6_DIR=C:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6`. The Windows build compiles
 and passes CTest on the CI runner, and the packaged app passes automated startup
-checks. Media Foundation camera enumeration and MSMF/DirectShow capture still
+checks. Media Foundation camera enumeration and MSMF capture still
 need validation with a physical webcam; the runner has no camera.
 
 ### Linux
 
-Prerequisites: CMake 3.24+, GCC 13+ or Clang with C++20, Qt 6.5+ development
+Prerequisites: CMake 3.24+, GCC 13+ or Clang with C++20, Qt 6.8+ development
 packages with QML/QuickControls2 runtime modules, and OpenCV 4.x development
 packages with the modules listed above. Ubuntu 24.04's distribution OpenCV is
 older than the verified 4.12.0 build; use OpenCV 4.12+ if you need the exact
@@ -194,18 +194,16 @@ GitHub-hosted `windows-latest` runner. It is started manually with
 4. Runs a startup check of the staged app in offscreen mode with
    `QT_QPA_FONTDIR=%SystemRoot%\Fonts` and the Qt software renderer
    (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the release screenshot), creates
-   `DriveSight-0.1.0-win64.zip`, extracts it, and smoke-tests the extracted app
+   `Drive-Sight-0.2.0-Windows-x64.zip`, extracts it, and smoke-tests the extracted app
    in offscreen mode.
-5. Builds `DriveSight-0.1.0-Setup.exe` with Inno Setup
+5. Builds `Drive-Sight-0.2.0-Setup.exe` with Inno Setup
    (`packaging/windows/Drive-Sight.iss`), silently installs it to a temporary
    folder, smoke-tests the installed app, and verifies uninstall.
 6. Writes `SHA256SUMS.txt` and uploads the release files as workflow artifacts.
 
-Run the workflow manually with `publish_release=false` to build and check
-without publishing, or with `publish_release=true` (Actions → Windows Release →
-Run workflow) to create the `v0.1.0` GitHub release with the ZIP, installer,
-checksums, and Windows screenshot. The installer is unsigned; Windows
-SmartScreen may warn on first launch.
+Dispatch manually for validation only. After the checks in VALIDATION.md pass,
+publish the exact tested files from that run against the approved tag. The
+installer is unsigned and may trigger a Windows warning.
 
 Manual Windows build and packaging is done by the same script (from an x64
 MSVC developer prompt with `QT_ROOT` pointing at Qt 6.8.3 msvc2022_64 and
@@ -291,9 +289,7 @@ first.
 - **OpenCV not found or missing `FaceDetectorYN`:** use OpenCV 4.12+ with
   `objdetect` and `dnn`; pass `OpenCV_DIR`.
 - **`Face model file was not found`:** run from the build directory containing
-  `assets/models/`, or copy `assets/models` beside the executable. The CMake
-  compile definition points at the build-tree model; the runtime fallback looks
-  for `assets/models` near the executable and working directory.
+  `assets/models/`, or copy `assets/models` beside the executable. The runtime resolves the model relative to the executable only.
 - **No camera detected:** check OS permissions, close other applications using
   the camera, press **Refresh**, or try another USB port. On Linux enumerate
   uses `/sys/class/video4linux` and can fall back to probing indices.
@@ -302,3 +298,17 @@ first.
 - **Headless screenshot:** use `--smoke-test` with the screenshot environment
   variables above; real display sessions should not force the offscreen
   platform.
+
+For isolated installer checks, pass `/NOREGISTRATION=1 /NOICONS` with a fresh
+`/DIR`. This skips shortcuts and Installed apps registration while retaining
+the local uninstaller. Always test normal installation separately.
+
+## Candidate promotion
+
+The separate Publish verified Windows candidate workflow accepts the tested
+Windows Release run ID and the SHA-256 of its checksum file. Use it only on
+the v0.2.0 tag after physical validation of that exact successful run and an
+update to the notes. It compares the tagged commit and hashes, creates a
+new draft with the verified files, publishes it and re-downloads each asset.
+The workflow has not been run. Local builds are separate candidates and
+cannot be substituted for a tested Actions run.

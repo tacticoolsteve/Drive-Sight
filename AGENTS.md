@@ -85,9 +85,7 @@ smoke test honest: it verifies QML loading, not live tracking.
   (`packaging/windows/Drive-Sight.iss`). It smoke-tests the staged folder
   (offscreen platform + `QT_QPA_FONTDIR` pointing at Windows Fonts for the
   screenshot), the extracted ZIP, and the silently installed app.
-- The workflow is manual `workflow_dispatch` only (no push trigger). Use
-  `publish_release=false` to build/check; `publish_release=true` creates the
-  `v0.1.0` GitHub release after all build and package checks pass.
+- The workflow is manual `workflow_dispatch` only (no push trigger). It builds candidates only. See VALIDATION.md before publishing.
 - The app executable is named `DriveSight` (`DriveSight.exe` on Windows). The
   diagnostic receiver stays `drive_sight_udp_receiver`.
 - GitHub API commits and build runs are the release route from this environment;
