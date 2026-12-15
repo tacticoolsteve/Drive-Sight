@@ -103,7 +103,9 @@ int main(int argc, char** argv) {
                         }
                         // Keep the screenshot at the designed window size even on
                         // small virtual displays (for example a CI runner).
-                        rootWindow->resize(1480, 920);
+                        if (qEnvironmentVariableIsSet("DRIVESIGHT_SMOKE_COMPACT"))
+                            rootWindow->resize(1000, 660);
+                        else rootWindow->resize(1480, 920);
                         QCoreApplication::processEvents(QEventLoop::AllEvents, 300);
                         const QImage image = rootWindow->grabWindow();
                         if (!image.isNull()) {

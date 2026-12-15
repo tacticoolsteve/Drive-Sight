@@ -23,9 +23,9 @@ signals:
 private:
     void assign(int index, unsigned code, const QString& label);
     AppController& app_;
-    std::array<unsigned,5> codes_{};
-    std::array<int,5> ids_{0,1,2,3,4};
-    QStringList labels_{"Unassigned","Unassigned","Unassigned","Unassigned","Unassigned"};
+    std::array<unsigned,3> codes_{};
+    std::array<int,3> ids_{0,1,2};
+    QStringList labels_{"Unassigned","Unassigned","Unassigned"};
     QString feedback_;
     int recording_ = -1;
 };

@@ -70,7 +70,7 @@ bool Camera::open(int index, const CameraFormat& requested, std::string* error) 
         }
 
         // MSMF renegotiates the stream on each set. Avoid extra restarts.
-        if (backend != cv::CAP_MSMF) {
+        if constexpr (backend != cv::CAP_MSMF) {
             candidate->set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
             candidate->set(cv::CAP_PROP_BUFFERSIZE, 1);
         }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "drivesight/core/protocol.hpp"
-#include "drivesight/core/tracking_pipeline.hpp"
 #include "drivesight/core/types.hpp"
 #include "drivesight/vision/camera.hpp"
 #include "drivesight/vision/face_detector.hpp"
@@ -16,20 +15,18 @@
 namespace drivesight::vision {
 
 struct EngineOptions {
+    EyeSource source = EyeSource::Both;
     EyeTargets calibration{};
-    int eyeMode = 0;
     int cameraIndex = 0;
     std::wstring cameraId;
     CameraFormat format;
     std::string modelPath;
-    double horizontalFovDeg = 60.0;
     float faceScoreThreshold = 0.6f;
     bool drawLandmarks = true;
     bool mirrorPreview = true;
-    OutputProtocol outputProtocol = OutputProtocol::Off;
     std::string outputHost = "127.0.0.1";
     std::uint16_t outputPort = 4242;
-    HeadTrackingSettings headSettings;
+    GazeSettings gazeSettings;
 };
 
 struct EngineSnapshot {
@@ -37,9 +34,6 @@ struct EngineSnapshot {
     bool cameraConnected = false;
     bool faceFound = false;
     bool tracking = false;
-    bool everTracked = false;
-    bool reacquiring = false;
-    bool headCalibrated = false;
 
     std::string status = "Stopped";
     std::string lastError;
@@ -49,7 +43,6 @@ struct EngineSnapshot {
     CameraFormat actualFormat;
     int cameraIndex = -1;
 
-    EyeSample gaze;
     EyeTargets calibration{};
     bool eyesVisible = false;
     int eyeStep = 0;
@@ -58,9 +51,8 @@ struct EngineSnapshot {
     bool collectingEyes = false;
     bool eyeRejected = false;
     FaceDetection detection;
-    Pose6D rawPose;
-    Pose6D pose;
-    double reprojectionErrorPx = 0.0;
+    GazeAngles pose;
+    bool calibrating = false;
 
     TrackingMetrics metrics;
     cv::Mat preview;
@@ -85,14 +77,14 @@ public:
     bool isRunning() const;
 
     EngineSnapshot snapshot() const;
-    void updateOutput(OutputProtocol protocol, std::uint16_t port);
-    void updateSettings(const HeadTrackingSettings& settings);
+    void updateOutput(std::uint16_t port);
+    void updateSettings(const GazeSettings& settings);
     void updatePreviewOptions(bool drawLandmarks, bool mirrorPreview);
     void requestRecenter();
     void captureEyes();
-    void resetEyes();
+    void beginCalibration();
+    void cancelCalibration();
     void setPaused(bool paused);
-    void setEyeMode(int mode);
 
     static std::vector<CameraDeviceInfo> enumerateCameras();
 

@@ -25,7 +25,7 @@ runner (`windows-2025-vs2026` image) with:
 | OpenCV | 4.12.0 official Windows package | `opencv-4.12.0-windows.exe`, `vc16` binaries |
 | Packaging | 7-Zip, Inno Setup 6 | Installed through Chocolatey |
 
-Planned but not integrated in 0.3.1: ONNX Runtime (research saw 1.32.0, MIT),
+Planned but not integrated in 0.4.1: ONNX Runtime (research saw 1.32.0, MIT),
 DirectML execution provider (Windows, separate Microsoft binary license), and
 dense landmarks/eye models. Do not add them without checking license and
 artifact terms. See `THIRD_PARTY_NOTICES.md`.
@@ -37,7 +37,7 @@ artifact terms. See `THIRD_PARTY_NOTICES.md`.
 Prerequisites: Visual Studio 2022 or newer (Desktop C++ workload), CMake 3.24+,
 Ninja, Qt 6.8.x (MSVC 2022 64-bit) with Quick and QuickControls2, and the
 official OpenCV 4.12.0 Windows package with `objdetect`, `dnn`, `videoio`,
-`calib3d`, `imgproc`, and `imgcodecs`. The project does not hardcode machine
+`imgproc`, and `imgcodecs`. The project does not hardcode machine
 paths. Run these commands from an x64 MSVC developer prompt:
 
 ```powershell
@@ -125,13 +125,10 @@ the `LD_LIBRARY_PATH` above. Normal Windows installations do not need these.
 ctest --test-dir build --output-on-failure
 ```
 
-- `drive_sight_core_tests`: rotation round-trip and canonical signs, response
-  curve editing/limits/monotonicity, One Euro behavior, axis shaping,
-  SO(3) neutral calibration, loss hold/reacquire ramp, OpenTrack UDP byte
-  layout, and FreeTrack 2.0 byte layout/offsets.
-- `drive_sight_vision_tests <model> <portrait>`: synthetic 5-point PnP pose
-  recovery with known geometry; YuNet detection and PnP on the static CC BY
-  portrait; camera enumeration does not throw; missing model path throws.
+- Core tests cover the two gaze fields and the four fixed zero fields in
+  OpenTrack packets, invalid numbers and UDP socket lifetime.
+- Vision tests cover the included portrait, subpixel shifts, calibration,
+  cross-axis correction, resting stability, smoothing, loss and recenter.
 
 The vision test passing does **not** verify a webcam, live FPS, calibration UX,
 or game compatibility. Keep that distinction in every status report.
@@ -154,9 +151,7 @@ DRIVESIGHT_SMOKE_PAGE=0 \
 ./build/DriveSight --smoke-test
 ```
 
-`DRIVESIGHT_SMOKE_PAGE` selects the page index (0 Dashboard, 1 Head Tracking,
-2 Eye Tracking, 3 Calibration, 4 Game Setup, 5 Camera,
-6 Settings including Hotkeys, 7 Diagnostics). It works in offscreen mode with
+`DRIVESIGHT_SMOKE_PAGE` selects the page index (0 Tracking, 1 OpenTrack, 2 Settings). Set DRIVESIGHT_SMOKE_COMPACT=1 for 1000 × 660. It works in offscreen mode with
 `QQuickWindow::grabWindow()`.
 
 ## Diagnostic UDP receiver
@@ -194,9 +189,9 @@ GitHub-hosted `windows-latest` runner. It is started manually with
 4. Runs a startup check of the staged app in offscreen mode with
    `QT_QPA_FONTDIR=%SystemRoot%\Fonts` and the Qt software renderer
    (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the release screenshot), creates
-   `Drive-Sight-0.3.1-Windows-x64.zip`, extracts it, and smoke-tests the extracted app
+   `Drive-Sight-0.4.1-Windows-x64.zip`, extracts it, and smoke-tests the extracted app
    in offscreen mode.
-5. Builds `Drive-Sight-0.3.1-Setup.exe` with Inno Setup
+5. Builds `Drive-Sight-0.4.1-Setup.exe` with Inno Setup
    (`packaging/windows/Drive-Sight.iss`), silently installs it to a temporary
    folder, smoke-tests the installed app, and verifies uninstall.
 6. Writes `SHA256SUMS.txt` and uploads the release files as workflow artifacts.
@@ -218,56 +213,9 @@ ctest --test-dir build --output-on-failure
 .\build\DriveSight.exe
 ```
 
-## Manual validation procedure (webcam and in-game)
+## Manual validation
 
-These steps require hardware unavailable in the development container. Record
-the result and environment in `DEVELOPMENT_STATUS.md`.
-
-### Live webcam validation
-
-1. Connect a 720p/30 webcam, build the app, and launch it on Windows or Linux.
-2. Open **Camera**. Confirm the device appears with its OS name. Select
-   1280x720 at 30 FPS. Press **Start tracking**.
-3. Verify the preview appears, the camera LED/activity indicator turns on, and
-   **LIVE CAMERA ACTIVE** is visible. Check that `NEGOTIATED FORMAT` matches the
-   driver's reported format.
-4. Confirm the face box, five landmarks, and `FACE LOCKED` appear. Check the
-   **Diagnostics** page for real capture/process FPS, inference time, processing
-   time, latency, and dropped frames. Write down the actual numbers; do not
-   reuse targets as results.
-5. Open **Calibration**. With a neutral seated posture looking at screen center,
-   press **Set neutral position**. Confirm the calibration message and that
-   yaw/pitch/roll and X/Y/Z read near zero.
-6. Test each movement: look left/right, look up/down, tilt head, move right/left,
-   move up/down, and lean toward/away from the screen. Confirm the six-axis
-   readouts and 3D wireframe follow the real movement and that canonical signs
-   match `ARCHITECTURE.md`. Try toggling invert controls and deadzones.
-7. Cover the camera or leave the frame. Confirm the pose holds (no sudden jump)
-   and the status reports tracking lost. Re-enter the frame and confirm the
-   reacquisition ramp is smooth.
-8. Test 1920x1080 at 30 and 60 FPS if the camera supports them. Note the actual
-   negotiated format and whether the app stays usable.
-9. Unplug the camera while tracking. Confirm the UI reports camera unavailable
-   and does not crash. Reconnect and confirm recovery or restart tracking.
-10. Stop tracking. Confirm the camera is released (LED off) and preview clears.
-11. For output: in **Settings**, select `OpenTrack UDP`, keep port 4242, start
-    tracking, and run `drive_sight_udp_receiver --port 4242`. Confirm samples
-    change with real head motion.
-12. Record accuracy/stability observations qualitatively unless measured. Do not
-    claim hardware-grade eye tracking accuracy.
-
-### In-game validation (after Phase 3 adapters exist)
-
-1. Read the game's actual settings for the supported protocol. Do not assume
-   every target game accepts the same interface.
-2. Start tracking **before** the game. If the game runs elevated, run the
-   tracker at the same privilege level.
-3. Enable the game's head-tracking option or edit the documented config file.
-4. Map/verify each axis, check inversion, and test recenter behavior. Confirm
-   that TrackIR/FreeTrack/SimConnect/UDP compatibility is real in the actual
-   game version, not just from documentation.
-5. Update `COMPATIBILITY.md` only after an actual in-game test. Keep
-   unverified rows marked unverified.
+See [VALIDATION.md](VALIDATION.md) for webcam and in-game checks.
 
 ## Updating the model
 
@@ -307,7 +255,7 @@ the local uninstaller. Always test normal installation separately.
 
 The separate Publish verified Windows candidate workflow accepts the tested
 Windows Release run ID and the SHA-256 of its checksum file. Use it only on
-the v0.3.1 tag after physical validation of that exact successful run and an
+the v0.4.1 tag after physical validation of that exact successful run and an
 update to the notes. It compares the tagged commit and hashes, creates a
 new draft with the verified files, publishes it and re-downloads each asset.
 The workflow has not been run. Local builds are separate candidates and

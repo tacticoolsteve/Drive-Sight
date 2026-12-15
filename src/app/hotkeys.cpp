@@ -19,7 +19,7 @@ Hotkeys::Hotkeys(AppController& app) : app_(app) {
     instance->installNativeEventFilter(this);
     QSettings settings;
     QStringList unavailable;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const auto code = settings.value(setting(i)+"code").toUInt();
         const auto text = settings.value(setting(i)+"label").toString();
         if (!code) continue;
@@ -33,12 +33,12 @@ Hotkeys::~Hotkeys() {
     QCoreApplication::instance()->removeNativeEventFilter(this);
     QCoreApplication::instance()->removeEventFilter(this);
 #ifdef _WIN32
-    for (int i = 0; i < 5; ++i) if (codes_[i]) UnregisterHotKey(nullptr, base+ids_[i]);
+    for (int i = 0; i < 3; ++i) if (codes_[i]) UnregisterHotKey(nullptr, base+ids_[i]);
 #endif
 }
 
 void Hotkeys::record(int i) {
-    recording_ = i >= 0 && i < 5 ? i : -1;
+    recording_ = i >= 0 && i < 3 ? i : -1;
     feedback_ = recording_ < 0 ? "" : "Press a key or combination. Escape cancels.";
     emit changed();
 }
@@ -46,19 +46,19 @@ void Hotkeys::record(int i) {
 void Hotkeys::clear(int i) { assign(i, 0, "Unassigned"); }
 
 void Hotkeys::assign(int i, unsigned code, const QString& label) {
-    if (i < 0 || i >= 5) return;
+    if (i < 0 || i >= 3) return;
     recording_ = -1;
     feedback_.clear();
 #ifdef _WIN32
     if (codes_[i] != code) {
-        for (int j = 0; code && j < 5; ++j) {
+        for (int j = 0; code && j < 3; ++j) {
             if (codes_[j] == code) {
                 feedback_ = label + " is already assigned.";
                 emit changed();
                 return;
             }
         }
-        const int next = ids_[i] == i ? i+5 : i;
+        const int next = ids_[i] == i ? i+3 : i;
         if (code && !RegisterHotKey(nullptr, base+next, (code >> 16) | MOD_NOREPEAT, code & 0xffff)) {
             const auto error = GetLastError();
             feedback_ = error == ERROR_ACCESS_DENIED
@@ -107,8 +107,8 @@ bool Hotkeys::nativeEventFilter(const QByteArray&, void* message, qintptr*) {
     const auto* msg = static_cast<MSG*>(message);
     if (msg->message != WM_HOTKEY) return false;
     const int id = static_cast<int>(msg->wParam) - base;
-    const int i = id % 5;
-    if (id < 0 || id >= 10 || ids_[i] != id || !codes_[i]) return false;
+    const int i = id % 3;
+    if (id < 0 || id >= 6 || ids_[i] != id || !codes_[i]) return false;
     if (recording_ >= 0) {
         feedback_ = "That shortcut is already assigned.";
         recording_ = -1;

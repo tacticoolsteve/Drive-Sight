@@ -2,6 +2,39 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## Drive-Sight v0.4.1
+
+- Select **Left eye only**, **Right eye only** or **Both eyes** on Tracking.
+  Each choice saves a separate calibration per webcam and resolution.
+  Left and right refer to your own eyes regardless of preview mirroring.
+- Drive-Sight now sends only eye movement to OpenTrack over local UDP.
+  Head tracking and the bundled game client have been removed.
+- Adjust horizontal and vertical range, smoothing and the center dead zone.
+  Recenter now uses seven measurements.
+
+**Upgrade** with Check for updates or the unsigned Windows x64 installer.
+Stop tracking and close the game first. Keep your working OpenTrack profile.
+Select your eye source, start the camera and follow the five calibration dots.
+Look forward and recenter before driving.
+
+**Limitations** — OpenTrack is required. The camera still needs a clear
+view of your face. Lighting, glasses and movement can affect the estimate.
+Live webcam accuracy, global hotkeys in gameplay and ATS/ETS2 movement have
+not been verified in this build.
+
+## Drive-Sight 0.4.0 eye tracking preview
+
+- Eye-only gaze output through OpenTrack UDP. No native game client.
+- New Tracking, OpenTrack and Settings pages with automatic five-point
+  calibration and live gaze controls.
+- Aligned eye sampling, cross-axis correction, blink handling, stationary
+  filtering and median recentering.
+- Keep your current OpenTrack profile. Stop the older version first and
+  recalibrate once after the upgrade.
+
+This unsigned Windows preview requires manual installation. Live camera
+accuracy, shortcut delivery and in-game response need physical verification.
+
 ## 0.3.1 stabilization prerelease
 
 - Save five-point eye calibration per camera and resolution. Smooth gaze

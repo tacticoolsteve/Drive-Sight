@@ -1,11 +1,8 @@
-#include "drivesight/core/rotation.hpp"
 #include "drivesight/core/types.hpp"
 #include "drivesight/vision/camera.hpp"
 #include "drivesight/vision/face_detector.hpp"
-#include "drivesight/vision/head_pose_solver.hpp"
 #include "drivesight/vision/tracking_engine.hpp"
 
-#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -47,74 +44,6 @@ void checkNear(double actual,
 #define CHECK_NEAR(actual, expected, tolerance) \
     checkNear((actual), (expected), (tolerance), #actual, __LINE__)
 
-cv::Mat toCvMatrix(const RotationMatrix& rotation) {
-    cv::Mat result(3, 3, CV_64F);
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            result.at<double>(row, col) = rotation.at(row, col);
-        }
-    }
-    return result;
-}
-
-void testSyntheticPoseSolve() {
-    const std::array<cv::Point3d, 5> modelPoints = {
-        cv::Point3d(-32.0, 0.0, 0.0),
-        cv::Point3d(32.0, 0.0, 0.0),
-        cv::Point3d(0.0, 48.0, -25.0),
-        cv::Point3d(-29.0, 82.0, -5.0),
-        cv::Point3d(29.0, 82.0, -5.0),
-    };
-
-    const cv::Size imageSize(1280, 720);
-    const double fovDeg = 60.0;
-    const double focal = (imageSize.width * 0.5) / std::tan(fovDeg * 0.5 * kDegToRad);
-    cv::Mat cameraMatrix = (cv::Mat_<double>(3, 3) << focal, 0.0, imageSize.width * 0.5,
-                                                      0.0, focal, imageSize.height * 0.5,
-                                                      0.0, 0.0, 1.0);
-    cv::Mat distortion = cv::Mat::zeros(1, 4, CV_64F);
-
-    const EulerAnglesDeg expectedAngles{12.0, -8.0, 5.0};
-    const Vec3 expectedCameraTranslation{-20.0, 15.0, 600.0};
-    const RotationMatrix expectedRotation = cameraRotationFromCanonical(expectedAngles);
-    const cv::Mat rotationCv = toCvMatrix(expectedRotation);
-    cv::Mat rvec;
-    cv::Rodrigues(rotationCv, rvec);
-    cv::Mat tvec = (cv::Mat_<double>(3, 1) << expectedCameraTranslation.x,
-                                                expectedCameraTranslation.y,
-                                                expectedCameraTranslation.z);
-
-    std::vector<cv::Point3d> objectPoints(modelPoints.begin(), modelPoints.end());
-    std::vector<cv::Point2d> projected;
-    cv::projectPoints(objectPoints, rvec, tvec, cameraMatrix, distortion, projected);
-
-    FaceDetection synthetic;
-    synthetic.found = true;
-    synthetic.score = 0.95f;
-    synthetic.box = cv::Rect2f(550, 250, 180, 220);
-    for (std::size_t i = 0; i < projected.size(); ++i) {
-        synthetic.landmarks[i] = {projected[i].x, projected[i].y};
-    }
-
-    const HeadPoseSolver solver(fovDeg);
-    const HeadPoseEstimate estimate = solver.solve(synthetic, imageSize);
-    if (!estimate.valid) {
-        ++g_failures;
-        std::cerr << "Synthetic pose solve failed: " << estimate.failureReason << '\n';
-        return;
-    }
-    CHECK_NEAR(estimate.pose.yawDeg, expectedAngles.yawDeg, 0.2);
-    CHECK_NEAR(estimate.pose.pitchDeg, expectedAngles.pitchDeg, 0.2);
-    CHECK_NEAR(estimate.pose.rollDeg, expectedAngles.rollDeg, 0.2);
-    // Canonical translation negates the camera-frame vector (camera faces the driver).
-    CHECK_NEAR(estimate.pose.xMm, -expectedCameraTranslation.x, 0.5);
-    CHECK_NEAR(estimate.pose.yMm, -expectedCameraTranslation.y, 0.5);
-    CHECK_NEAR(estimate.pose.zMm, -expectedCameraTranslation.z, 0.5);
-    CHECK_NEAR(estimate.reprojectionErrorPx, 0.0, 0.1);
-    CHECK(estimate.pose.confidence > 0.8);
-    CHECK(estimate.pose.valid);
-}
-
 void testStaticImageDetection(const std::string& modelPath, const std::string& imagePath) {
     FaceDetector detector(modelPath, 0.6f);
     cv::Mat image = cv::imread(imagePath);
@@ -145,21 +74,40 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     }
     std::cout << '\n';
     CHECK(detection.score > 0.6f);
-    CHECK(measureEyes(working, detection).has_value());
-    CHECK(!measureEyes(cv::Mat::zeros(working.size(), CV_8UC3), detection));
-    for (int mode = 0; mode < 3; ++mode) {
-        drivesight::Pose6D head{};
-        head.valid = true;
-        head.yawDeg = 20; head.pitchDeg = -10; head.rollDeg = 3;
-        head.xMm = 8; head.yMm = 9; head.zMm = 10;
-        const cv::Point2d direction(1, -1);
-        const auto moving = composeOutput(head, mode, direction, false);
-        CHECK(moving.yawDeg == (mode == 0 ? 20 : mode == 1 ? 25 : 30));
-        const auto zero = composeOutput(head, mode, direction, true);
-        CHECK(zero.valid && zero.yawDeg == 0 && zero.pitchDeg == 0 && zero.rollDeg == 0);
-        CHECK(zero.xMm == 0 && zero.yMm == 0 && zero.zMm == 0);
-        CHECK(composeOutput(head, mode, {}, true).valid);
+    const auto original = measureEyes(working, detection);
+    CHECK(original.has_value());
+    // With fixed face landmarks, block one patch and confirm the other
+    // still works and matches the correct anatomical side.
+    for (int blocked : {0, 1}) {
+        auto masked = working.clone();
+        const auto& p = detection.landmarks[blocked];
+        const int r = cvRound((detection.landmarks[1].x - detection.landmarks[0].x)*0.30);
+        cv::rectangle(masked, {cvRound(p.x)-r,cvRound(p.y)-r,2*r,2*r}, cv::Scalar(), cv::FILLED);
+        const auto selected = blocked == 0 ? EyeSource::Left : EyeSource::Right;
+        auto single = measureEyes(masked, detection, selected);
+        auto baseline = measureEyes(working, detection, selected);
+        CHECK(single && baseline && cv::norm(*single - *baseline) < 1e-9);
+        CHECK(!measureEyes(masked, detection, blocked == 0 ? EyeSource::Right : EyeSource::Left));
+        CHECK(!measureEyes(masked, detection));
     }
+    // Translate the static photo and detections together through fractional
+    // pixels. The same eyes should yield the same normalized measurement.
+    double maxShift = 0;
+    for (double dx : {0.25, 0.50, 0.75, 1.0}) {
+        cv::Mat translated;
+        cv::warpAffine(working, translated, cv::Matx23d(1,0,dx,0,1,-dx), working.size());
+        auto shifted = detection;
+        for (auto& point : shifted.landmarks) {
+            point.x += dx;
+            point.y -= dx;
+        }
+        const auto sample = measureEyes(translated, shifted);
+        CHECK(sample.has_value());
+        if (sample && original) maxShift = std::max(maxShift, cv::norm(*original - *sample));
+    }
+    std::cout << "Largest eye measurement change after translation: " << maxShift << '\n';
+    CHECK(maxShift < 0.0015);
+    CHECK(!measureEyes(cv::Mat::zeros(working.size(), CV_8UC3), detection));
     EyeCalibration calibration;
     for (auto point : {cv::Point2d(), cv::Point2d(0.01, 0), cv::Point2d(-0.01, 0),
                        cv::Point2d(0, -0.01), cv::Point2d(0, 0.01)}) {
@@ -175,7 +123,20 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     CHECK(cv::norm(*restored.update(cv::Point2d(-0.012, 0.007))) == 0);
     EyeSample gaze;
     for (int i = 0; i < 120; ++i) gaze = calibration.update(cv::Point2d(-0.02, -0.005));
-    CHECK(gaze && std::abs(gaze->x - 1) < 1e-5 && std::abs(gaze->y - 0.38 / 0.88) < 1e-5);
+    CHECK(gaze && std::abs(gaze->x - 1) < 1e-5 && gaze->y > 0.20 && gaze->y < 0.28);
+    calibration.clearFilter();
+    CHECK(cv::norm(*calibration.update(cv::Point2d(0.03, 0.02))) == 0);
+    CHECK(cv::norm(*calibration.update(cv::Point2d(0, 0))) == 0);
+    for (int fps : {15, 30, 60}) {
+        calibration.clearFilter();
+        for (int i = 0; i < fps; ++i) {
+            const auto stable = calibration.update(cv::Point2d((i % 2 ? 1 : -1) * 0.0017, 0), 1.0/fps);
+            CHECK(stable && cv::norm(*stable) == 0);
+        }
+        for (int i = 0; i < fps; ++i)
+            gaze = calibration.update(cv::Point2d(-0.01, 0), 1.0/fps);
+        CHECK(gaze && gaze->x > 0.99);
+    }
     calibration.update({});
     calibration.center({0,0});
     const auto centered = calibration.update(cv::Point2d(0.001, -0.001));
@@ -194,26 +155,31 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
         calibration.capture();
         for (int j = 0; j < 12; ++j) calibration.update(cv::Point2d());
     }
-    CHECK(calibration.rejected() && calibration.step() == 0);
+    CHECK(calibration.rejected() && calibration.step() == 1);
 
-    HeadPoseSolver solver(60.0);
-    const HeadPoseEstimate estimate = solver.solve(detection, working.size());
-    if (!estimate.valid) {
-        ++g_failures;
-        std::cerr << "Static image pose solve failed: " << estimate.failureReason
-                  << " (reprojection=" << estimate.reprojectionErrorPx << " px)\n";
-        return;
-    }
-    std::cout << "Solved raw pose: yaw=" << estimate.pose.yawDeg
-              << " pitch=" << estimate.pose.pitchDeg
-              << " roll=" << estimate.pose.rollDeg
-              << " confidence=" << estimate.pose.confidence
-              << " reprojection=" << estimate.reprojectionErrorPx << " px\n";
-    CHECK(estimate.pose.confidence > 0.4);
-    CHECK(estimate.reprojectionErrorPx < 10.0);
-    CHECK(std::isfinite(estimate.pose.yawDeg));
-    CHECK(std::isfinite(estimate.pose.pitchDeg));
-    CHECK(std::isfinite(estimate.pose.rollDeg));
+    GazeTracker tracker;
+    const EyeTargets skewed{{{0,0},{0.02,0.005},{-0.02,-0.005},{0.002,-0.01},{-0.002,0.01}}};
+    CHECK(tracker.calibration.restore(skewed));
+    double time = 0;
+    auto step = [&](EyeSample p) { return tracker.process(p, time += 33); };
+    GazeAngles output;
+    for (int i = 0; i < 70; ++i) output = step(skewed[2]);
+    CHECK_NEAR(output.yawDeg, 14, .01);
+    CHECK_NEAR(output.pitchDeg, 0, .01);
+    CHECK_NEAR(step({}).yawDeg, 14, .01);
+    for (int i = 0; i < 40; ++i) output = step({});
+    CHECK_NEAR(output.yawDeg, 0, .01);
+    tracker.settings.invertVertical = true;
+    tracker.settings.vertical = 5;
+    for (int i = 0; i < 60; ++i) output = step(skewed[3]);
+    CHECK_NEAR(output.yawDeg, 0, .01);
+    CHECK_NEAR(output.pitchDeg, -5, .01);
+    tracker.requestCenter();
+    for (int i = 0; i < 7; ++i) step(i == 3 ? skewed[2] : skewed[3]);
+    CHECK(tracker.centerCount() == 1 && !tracker.centering());
+    for (int i = 0; i < 60; ++i) output = step(skewed[3]);
+    CHECK_NEAR(output.yawDeg, 0, .01);
+    CHECK_NEAR(output.pitchDeg, 0, .01);
 }
 
 }  // namespace
@@ -226,10 +192,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    std::cout << "[RUN] synthetic PnP pose solve\n";
-    testSyntheticPoseSolve();
-
-    std::cout << "[RUN] static image YuNet detection and PnP\n";
+    std::cout << "[RUN] YuNet, binocular gaze and calibration\n";
     testStaticImageDetection(modelPath, imagePath);
 
     const auto cameras = TrackingEngine::enumerateCameras();
