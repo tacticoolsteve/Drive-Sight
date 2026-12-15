@@ -1,6 +1,6 @@
-# Drive-Sight 0.2.0
+# Drive-Sight 0.2.1
 
-**[Windows x64 prerelease](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.2.0) for testing. Stable updates skip this version.** Drive-Sight
+**[Windows x64 release](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.2.1). Live camera and game compatibility remain unverified.** Drive-Sight
 uses a webcam to estimate six-axis head movement. Experimental eye controls
 measure both eye regions and map five calibration targets to yaw and pitch.
 Video stays on the PC. The app does not record camera frames.
@@ -14,10 +14,10 @@ Python and a separate OpenCV installation are unnecessary.
 
 1. Compare the SHA-256 of the downloaded file with its line in
    `SHA256SUMS.txt`. In PowerShell run
-   `Get-FileHash .\Drive-Sight-0.2.0-*.exe, .\Drive-Sight-0.2.0-*.zip`
+   `Get-FileHash .\Drive-Sight-0.2.1-*.exe, .\Drive-Sight-0.2.1-*.zip`
    for the files you have. Stop if a hash differs.
-2. Run the unsigned per-user installer `Drive-Sight-0.2.0-Setup.exe`, or
-   extract **all** of `Drive-Sight-0.2.0-Windows-x64.zip` into a new folder.
+2. Run the unsigned per-user installer `Drive-Sight-0.2.1-Setup.exe`, or
+   extract **all** of `Drive-Sight-0.2.1-Windows-x64.zip` into a new folder.
    Open `DriveSight.exe`. Keep its DLLs, plugins, QML and assets together.
 3. Remove an installed copy through Windows Installed apps. For a portable
    copy, close the app and delete its extracted folder. Both editions share
@@ -30,7 +30,7 @@ Python and a separate OpenCV installation are unnecessary.
    privacy settings for desktop apps and close other camera clients.
 2. Start tracking. Face the display in even light. On **Calibration**, recenter
    and wait for confirmation. Compare movement with the Dashboard axes.
-3. **Game Profiles** applies Racing, Trucking or Flight defaults for head
+3. **Game Setup** applies Racing, Trucking or Flight defaults for head
    shaping and resets previous head adjustments. **Head Tracking** lets you
    tune sensitivity, smoothing, deadzones and inversion. Edits mark the
    profile Custom. Camera or format changes restart tracking.
@@ -44,6 +44,23 @@ Python and a separate OpenCV installation are unnecessary.
    a compatible receiver, matching the port (default 4242 on 127.0.0.1).
    The included diagnostic receiver can check packets without a game.
    Close it before starting another listener on the same port.
+
+## American Truck Simulator setup
+
+1. Close ATS and OpenTrack. Select **Game Setup → Set up ATS**. This applies
+   Trucking defaults, enables UDP 4242 and writes a new Drive-Sight ATS.ini
+   under Documents/opentrack-2.3 without replacing existing profiles.
+2. Reopen OpenTrack and select **Drive-Sight ATS.ini**. Confirm UDP over
+   network input on 4242 and freetrack 2.0 Enhanced output with both interfaces
+   enabled. If the profile is missing, configure these settings manually.
+   Avoid a webcam tracker in OpenTrack. Drive-Sight needs the camera.
+3. Start OpenTrack. In Drive-Sight select your webcam, start tracking and
+   recenter. Start with Head mode. Confirm rising packet counts and motion
+   in the OpenTrack preview before launching ATS. A locked mouse alone
+   does not confirm that tracking data reaches the game.
+4. Once head movement works, calibrate eyes and select **Use Head + Eyes**.
+   Stop OpenTrack and restart ATS with head tracking disabled to restore
+   mouse look if the view locks.
 
 ## Supported games and limitations
 

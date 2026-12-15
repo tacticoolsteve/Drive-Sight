@@ -2,6 +2,14 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## [0.2.1] — 2026-12-15
+
+- Added Game Setup with a separate OpenTrack UDP profile for ATS, recenter
+  controls, listener diagnostics and a count of successfully sent packets.
+- Added capture progress, calibration completion and combined mode handoff.
+  Trim extreme calibration samples, filter center jitter and reject stalled captures.
+- Clear UDP errors on the next successful send.
+
 ## [0.2.0] — Windows prerelease
 
 - Added manual GitHub update checks and SHA-256 verified installer downloads.

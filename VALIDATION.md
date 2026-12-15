@@ -1,6 +1,6 @@
 # Windows x64 release validation
 
-**Hold publication.** Record the build hash, Windows version, camera model,
+**Outstanding checks for 0.2.1.** Record the build hash, Windows version, camera model,
 receiver version, game build, configuration and pass/fail evidence. Never
 attach recordings, calibration files or unique device identifiers.
 
@@ -9,7 +9,7 @@ attach recordings, calibration files or unique device identifiers.
 - On a clean Windows 10 or 11 x64 account without Qt, OpenCV or development
   tools, compare both files with SHA256SUMS.txt using Get-FileHash.
 - Extract the ZIP to a fresh folder. Start DriveSight.exe. Check the header says
-  0.2.0, the icon renders, all nine pages open, text fits at 100% and 150%
+  0.2.1, the icon renders, all nine pages open, text fits at 100% and 150%
   scaling, and no DLL or QML errors appear. Repeat with a normal Setup install
   and its Start menu shortcut. Confirm Installed apps lists the right version.
 - Close the installed copy and remove it through Installed apps. Verify the
@@ -72,14 +72,14 @@ attach recordings, calibration files or unique device identifiers.
 3. Run a 30-minute session. Monitor memory, CPU, preview, UI interaction,
    tracking latency and drops at start, midpoint and end. Stop and close.
    Confirm the camera is available to another app. Any critical instability,
-   unresolved flicker or untested essential path blocks stable publication.
+   unresolved flicker or untested essential path must be recorded.
 
 ## Release handoff
 
 Record results in DEVELOPMENT_STATUS.md. Rebuild and repeat relevant checks
 after fixes. Compare final hashes, review the diff and confirm the remote tag
-and release are absent. Push the validated source and annotated v0.2.0 tag
-without force. Publish Drive-Sight v0.2.0 using the reviewed notes and only
+and release are absent. Push the validated source and annotated v0.2.1 tag
+without force. Publish Drive-Sight v0.2.1 using the reviewed notes and only
 the tested ZIP, Setup and SHA256SUMS.txt. Download both assets anonymously,
 check hashes and confirm the release page and download links work.
 

@@ -25,7 +25,7 @@ runner (`windows-2025-vs2026` image) with:
 | OpenCV | 4.12.0 official Windows package | `opencv-4.12.0-windows.exe`, `vc16` binaries |
 | Packaging | 7-Zip, Inno Setup 6 | Installed through Chocolatey |
 
-Planned but not integrated in 0.2.0: ONNX Runtime (research saw 1.32.0, MIT),
+Planned but not integrated in 0.2.1: ONNX Runtime (research saw 1.32.0, MIT),
 DirectML execution provider (Windows, separate Microsoft binary license), and
 dense landmarks/eye models. Do not add them without checking license and
 artifact terms. See `THIRD_PARTY_NOTICES.md`.
@@ -194,9 +194,9 @@ GitHub-hosted `windows-latest` runner. It is started manually with
 4. Runs a startup check of the staged app in offscreen mode with
    `QT_QPA_FONTDIR=%SystemRoot%\Fonts` and the Qt software renderer
    (`DRIVESIGHT_SMOKE_SCREENSHOT` captures the release screenshot), creates
-   `Drive-Sight-0.2.0-Windows-x64.zip`, extracts it, and smoke-tests the extracted app
+   `Drive-Sight-0.2.1-Windows-x64.zip`, extracts it, and smoke-tests the extracted app
    in offscreen mode.
-5. Builds `Drive-Sight-0.2.0-Setup.exe` with Inno Setup
+5. Builds `Drive-Sight-0.2.1-Setup.exe` with Inno Setup
    (`packaging/windows/Drive-Sight.iss`), silently installs it to a temporary
    folder, smoke-tests the installed app, and verifies uninstall.
 6. Writes `SHA256SUMS.txt` and uploads the release files as workflow artifacts.
@@ -307,7 +307,7 @@ the local uninstaller. Always test normal installation separately.
 
 The separate Publish verified Windows candidate workflow accepts the tested
 Windows Release run ID and the SHA-256 of its checksum file. Use it only on
-the v0.2.0 tag after physical validation of that exact successful run and an
+the v0.2.1 tag after physical validation of that exact successful run and an
 update to the notes. It compares the tagged commit and hashes, creates a
 new draft with the verified files, publishes it and re-downloads each asset.
 The workflow has not been run. Local builds are separate candidates and
