@@ -26,7 +26,6 @@ std::string backendLabel(int backend) {
     switch (backend) {
         case cv::CAP_V4L2: return "V4L2";
         case cv::CAP_MSMF: return "Media Foundation";
-        case cv::CAP_DSHOW: return "DirectShow";
         case cv::CAP_AVFOUNDATION: return "AVFoundation";
         default: return "OpenCV capture backend";
     }
@@ -49,73 +48,63 @@ bool Camera::open(int index, const CameraFormat& requested, std::string* error) 
     requested_ = requested;
     index_ = index;
 
-    int backends[4] = {cv::CAP_ANY, cv::CAP_ANY, cv::CAP_ANY, cv::CAP_ANY};
-    int backendCount = 1;
 #if defined(_WIN32)
-    backends[0] = cv::CAP_MSMF;
-    backends[1] = cv::CAP_DSHOW;
-    backendCount = 2;
+    // The selected device index belongs to Media Foundation only.
+    constexpr int backend = cv::CAP_MSMF;
 #elif defined(__linux__)
-    backends[0] = cv::CAP_V4L2;
+    constexpr int backend = cv::CAP_V4L2;
 #elif defined(__APPLE__)
-    backends[0] = cv::CAP_AVFOUNDATION;
+    constexpr int backend = cv::CAP_AVFOUNDATION;
+#else
+    constexpr int backend = cv::CAP_ANY;
 #endif
-
-    std::string lastError;
-    for (int attempt = 0; attempt < backendCount; ++attempt) {
-        auto candidate = std::make_unique<cv::VideoCapture>();
-        try {
-            if (!candidate->open(index, backends[attempt])) {
-                lastError = "Camera " + std::to_string(index) + " could not be opened";
-                continue;
-            }
-
-            // MJPEG is the most widely supported format for 720p/1080p webcams.
-            candidate->set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-            candidate->set(cv::CAP_PROP_FRAME_WIDTH, requested.width);
-            candidate->set(cv::CAP_PROP_FRAME_HEIGHT, requested.height);
-            candidate->set(cv::CAP_PROP_FPS, requested.fps);
-            candidate->set(cv::CAP_PROP_BUFFERSIZE, 1);
-
-            if (!candidate->isOpened()) {
-                lastError = "Camera " + std::to_string(index) + " closed during configuration";
-                continue;
-            }
-
-            // Some backends report a frame until the first read; verify that
-            // the configured device actually delivers data before accepting it.
-            cv::Mat probe;
-            if (!candidate->read(probe) || probe.empty()) {
-                lastError = "Camera " + std::to_string(index) + " opened but returned no frames";
-                candidate->release();
-                continue;
-            }
-
-            capture_ = std::move(candidate);
-            backendName_ = backendLabel(backends[attempt]);
-            actual_.width = static_cast<int>(capture_->get(cv::CAP_PROP_FRAME_WIDTH));
-            actual_.height = static_cast<int>(capture_->get(cv::CAP_PROP_FRAME_HEIGHT));
-            actual_.fps = capture_->get(cv::CAP_PROP_FPS);
-            if (actual_.width <= 0) {
-                actual_.width = probe.cols;
-            }
-            if (actual_.height <= 0) {
-                actual_.height = probe.rows;
-            }
-            if (!std::isfinite(actual_.fps) || actual_.fps <= 0.0) {
-                actual_.fps = requested.fps;
-            }
-            return true;
-        } catch (const cv::Exception& exception) {
-            lastError = exception.what();
+    const auto fail = [&](const std::string& message) {
+        close();
+        if (error) *error = message;
+        return false;
+    };
+    auto candidate = std::make_unique<cv::VideoCapture>();
+    try {
+        if (!candidate->open(index, backend)) {
+            return fail("Camera " + std::to_string(index) + " could not be opened. Check camera permissions and other apps.");
         }
-    }
 
-    index_ = -1;
-    if (error) {
-        *error = lastError.empty() ? "Camera could not be opened" : lastError;
+        // MJPEG is the most widely supported format for 720p/1080p webcams.
+        candidate->set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+        candidate->set(cv::CAP_PROP_FRAME_WIDTH, requested.width);
+        candidate->set(cv::CAP_PROP_FRAME_HEIGHT, requested.height);
+        candidate->set(cv::CAP_PROP_FPS, requested.fps);
+        candidate->set(cv::CAP_PROP_BUFFERSIZE, 1);
+
+        if (!candidate->isOpened()) {
+            return fail("Camera " + std::to_string(index) + " closed during configuration");
+        }
+
+        // Some backends report a frame until the first read; verify that
+        // the configured device actually delivers data before accepting it.
+        cv::Mat probe;
+        if (!candidate->read(probe) || probe.empty()) {
+            return fail("Camera " + std::to_string(index) + " opened but returned no frames");
+        }
+
+        capture_ = std::move(candidate);
+        backendName_ = backendLabel(backend);
+        actual_.width = static_cast<int>(capture_->get(cv::CAP_PROP_FRAME_WIDTH));
+        actual_.height = static_cast<int>(capture_->get(cv::CAP_PROP_FRAME_HEIGHT));
+        actual_.fps = capture_->get(cv::CAP_PROP_FPS);
+        if (actual_.width <= 0) {
+            actual_.width = probe.cols;
+        }
+        if (actual_.height <= 0) {
+            actual_.height = probe.rows;
+        }
+        if (!std::isfinite(actual_.fps) || actual_.fps <= 0.0) {
+            actual_.fps = 0.0;
+        }
+        return true;
+    } catch (const cv::Exception& exception) {
+        return fail(exception.what());
     }
-    return false;
 }
 
 void Camera::close() {
@@ -198,7 +187,14 @@ std::vector<CameraDeviceInfo> Camera::enumerate() {
                         }
                         ::CoTaskMemFree(friendlyName);
                     }
-                    devices.push_back({static_cast<int>(i), name});
+                    WCHAR* link = nullptr;
+                    std::wstring deviceId;
+                    if (activations[i] && SUCCEEDED(activations[i]->GetAllocatedString(
+                        MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, &link, &length)) && link) {
+                        deviceId.assign(link, length);
+                        ::CoTaskMemFree(link);
+                    }
+                    devices.push_back({static_cast<int>(i), name, deviceId});
                     if (activations[i] != nullptr) {
                         activations[i]->Release();
                     }

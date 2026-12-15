@@ -1,0 +1,31 @@
+#pragma once
+
+#include "drivesight/vision/face_detector.hpp"
+#include <array>
+#include <optional>
+
+namespace drivesight::vision {
+
+// Image measurements in the eye-line coordinate system, relative to eye separation.
+using EyeSample = std::optional<cv::Point2d>;
+EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face);
+
+class EyeCalibration {
+public:
+    void capture();
+    void reset();
+    EyeSample update(EyeSample sample);
+    int step() const { return step_; }
+    bool collecting() const { return collecting_; }
+    bool rejected() const { return rejected_; }
+private:
+    std::array<cv::Point2d, 5> targets_{};
+    std::array<cv::Point2d, 12> samples_{};
+    int step_ = 0;
+    int count_ = 0;
+    bool collecting_ = false;
+    bool rejected_ = false;
+    EyeSample filtered_;
+};
+
+}  // namespace drivesight::vision

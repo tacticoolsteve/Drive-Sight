@@ -6,7 +6,7 @@
 #include "drivesight/vision/camera.hpp"
 #include "drivesight/vision/face_detector.hpp"
 
-#include <opencv2/core.hpp>
+#include "drivesight/vision/eyes.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -17,6 +17,7 @@ namespace drivesight::vision {
 
 struct EngineOptions {
     int cameraIndex = 0;
+    std::wstring cameraId;
     CameraFormat format;
     std::string modelPath;
     double horizontalFovDeg = 60.0;
@@ -46,6 +47,11 @@ struct EngineSnapshot {
     CameraFormat actualFormat;
     int cameraIndex = -1;
 
+    EyeSample gaze;
+    bool eyesVisible = false;
+    int eyeStep = 0;
+    bool collectingEyes = false;
+    bool eyeRejected = false;
     FaceDetection detection;
     Pose6D rawPose;
     Pose6D pose;
@@ -74,9 +80,13 @@ public:
     bool isRunning() const;
 
     EngineSnapshot snapshot() const;
+    void updateOutput(OutputProtocol protocol, std::uint16_t port);
     void updateSettings(const HeadTrackingSettings& settings);
     void updatePreviewOptions(bool drawLandmarks, bool mirrorPreview);
     void requestRecenter();
+    void captureEyes();
+    void resetEyes();
+    void setEyeMode(int mode);
 
     static std::vector<CameraDeviceInfo> enumerateCameras();
 

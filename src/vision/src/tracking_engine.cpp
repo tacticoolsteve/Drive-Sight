@@ -25,6 +25,14 @@ double millisecondsSince(const Clock::time_point& epoch) {
     return std::chrono::duration<double, std::milli>(Clock::now() - epoch).count();
 }
 
+int resolveCamera(const EngineOptions& options) {
+    if (options.cameraId.empty()) return options.cameraIndex;
+    for (const auto& device : Camera::enumerate()) {
+        if (device.deviceId == options.cameraId) return device.index;
+    }
+    return -1;
+}
+
 void drawTrackingOverlay(cv::Mat& image, const FaceDetection& detection) {
     if (!detection.found || image.empty()) {
         return;
@@ -77,6 +85,9 @@ void drawTrackingOverlay(cv::Mat& image, const FaceDetection& detection) {
 }  // namespace
 
 struct TrackingEngine::Impl {
+    std::atomic<int> udpPort{0};
+    std::atomic<int> eyeCommand{0};
+    std::atomic<int> eyeMode{0};
     std::atomic<bool> running{false};
     std::atomic<bool> stopRequested{false};
     std::atomic<bool> captureHealthy{true};
@@ -103,7 +114,6 @@ struct TrackingEngine::Impl {
     mutable std::mutex snapshotMutex;
     EngineSnapshot snapshot;
 
-    EngineOptions options;
     Clock::time_point epoch = Clock::now();
 
     void clearPending() {
@@ -151,7 +161,12 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
 
     auto camera = std::make_unique<Camera>();
     std::string cameraError;
-    if (!camera->open(options.cameraIndex, options.format, &cameraError)) {
+    const int selectedIndex = resolveCamera(options);
+    if (selectedIndex < 0) {
+        if (error) *error = "Selected camera disconnected. Refresh the camera list.";
+        return false;
+    }
+    if (!camera->open(selectedIndex, options.format, &cameraError)) {
         if (error) {
             *error = cameraError;
         }
@@ -174,8 +189,10 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
     }
 
     auto& impl = *impl_;
-    impl.options = options;
+    updateOutput(options.outputProtocol, options.outputPort);
     impl.epoch = Clock::now();
+    impl.eyeCommand = 0;
+    impl.eyeMode = 0;
     impl.running = true;
     impl.stopRequested = false;
     impl.drawLandmarks = options.drawLandmarks;
@@ -196,9 +213,9 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
         impl.snapshot = {};
         impl.snapshot.running = true;
         impl.snapshot.cameraConnected = true;
-        impl.snapshot.cameraIndex = options.cameraIndex;
+        impl.snapshot.cameraIndex = selectedIndex;
         impl.snapshot.actualFormat = camera->actualFormat();
-        impl.snapshot.cameraBackend = "OpenCV capture";
+        impl.snapshot.cameraBackend = camera->backendName();
         impl.snapshot.backend = "OpenCV DNN CPU (YuNet 2023mar)";
         impl.snapshot.outputStatus = initialOutputStatus;
         impl.snapshot.status = "Starting camera";
@@ -208,7 +225,6 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
 
     try {
         impl.captureThread = std::thread([rawImpl, cameraPtr = std::move(camera), options]() mutable {
-            const int cameraIndex = options.cameraIndex;
             const CameraFormat requested = options.format;
             int failures = 0;
             auto fpsWindowStart = Clock::now();
@@ -222,6 +238,8 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     if (failures > 0) {
                         std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
                         rawImpl->snapshot.cameraConnected = true;
+                        rawImpl->snapshot.actualFormat = cameraPtr->actualFormat();
+                        rawImpl->snapshot.cameraBackend = cameraPtr->backendName();
                         rawImpl->snapshot.status = "Initializing tracking";
                         rawImpl->snapshot.lastError.clear();
                     }
@@ -245,6 +263,12 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     {
                         std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
                         rawImpl->snapshot.cameraConnected = false;
+                        rawImpl->snapshot.tracking = false;
+                        rawImpl->snapshot.faceFound = false;
+                        rawImpl->snapshot.gaze.reset();
+                        rawImpl->snapshot.eyesVisible = false;
+                        rawImpl->snapshot.metrics.captureFps = 0;
+                        rawImpl->snapshot.metrics.processingFps = 0;
                         if (failures == 1) {
                             rawImpl->snapshot.status = "Camera unavailable";
                             rawImpl->snapshot.lastError =
@@ -255,7 +279,10 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     if (failures % 8 == 0) {
                         cameraPtr->close();
                         std::string ignoredError;
-                        cameraPtr->open(cameraIndex, requested, &ignoredError);
+                        const int index = resolveCamera(options);
+                        if (index >= 0 && !rawImpl->stopRequested.load()) {
+                            cameraPtr->open(index, requested, &ignoredError);
+                        }
                     }
                 }
 
@@ -277,6 +304,8 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
              udpPtr = std::move(udp),
              options,
              initialOutputStatus]() mutable {
+                int activePort = udpPtr ? options.outputPort : 0;
+                EyeCalibration eyes;
                 TrackingPipeline pipeline;
                 pipeline.setSettings(options.headSettings);
                 HeadPoseSolver solver(options.horizontalFovDeg);
@@ -336,9 +365,43 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     Pose6D rawPose = estimate.pose;
                     rawPose.valid = estimate.valid;
                     const double nowMs = millisecondsSince(rawImpl->epoch);
-                    const PipelineResult pipelineResult = pipeline.process(rawPose, nowMs);
+                    auto pipelineResult = pipeline.process(rawPose, nowMs);
+                    const int command = rawImpl->eyeCommand.exchange(0);
+                    if (command == 1) eyes.capture();
+                    if (command == 2) eyes.reset();
+                    const auto sample = measureEyes(frame, detection);
+                    const auto gaze = eyes.update(sample);
+                    const int mode = rawImpl->eyeMode.load();
+                    auto& output = pipelineResult.pose;
+                    if (mode == 1) {
+                        output = {};
+                        output.valid = gaze.has_value();
+                        if (gaze) {
+                            output.yawDeg = gaze->x * 25;
+                            output.pitchDeg = gaze->y * 15;
+                        }
+                    } else if (mode == 2 && gaze && output.valid) {
+                        output.yawDeg += gaze->x * 10;
+                        output.pitchDeg += gaze->y * 6;
+                    }
 
-                    if (udpPtr && udpPtr->isOpen()) {
+                    const int port = rawImpl->udpPort.load();
+                    if (port != activePort) {
+                        activePort = port;
+                        everSentOutput = false;
+                        udpPtr.reset();
+                        initialOutputStatus = "Off";
+                        if (port) {
+                            udpPtr = std::make_unique<UdpOutput>();
+                            std::string error;
+                            if (udpPtr->open(options.outputHost, static_cast<std::uint16_t>(port), &error)) {
+                                initialOutputStatus = "OpenTrack UDP -> " + options.outputHost + ":" + std::to_string(port);
+                            } else {
+                                initialOutputStatus = error;
+                            }
+                        }
+                    }
+                    if (udpPtr && udpPtr->isOpen() && (mode != 1 || gaze)) {
                         if (pipelineResult.pose.valid) {
                             everSentOutput = true;
                         }
@@ -408,6 +471,12 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     {
                         std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
                         EngineSnapshot& snapshot = rawImpl->snapshot;
+                        if (!rawImpl->captureHealthy.load()) continue;
+                        snapshot.eyesVisible = sample.has_value();
+                        snapshot.gaze = gaze;
+                        snapshot.collectingEyes = eyes.collecting();
+                        snapshot.eyeStep = eyes.step();
+                        snapshot.eyeRejected = eyes.rejected();
                         snapshot.running = rawImpl->running.load();
                         snapshot.cameraConnected = cameraHealthy;
                         snapshot.faceFound = detection.found;
@@ -502,6 +571,10 @@ EngineSnapshot TrackingEngine::snapshot() const {
     return impl_->snapshot;
 }
 
+void TrackingEngine::updateOutput(OutputProtocol protocol, std::uint16_t port) {
+    impl_->udpPort = protocol == OutputProtocol::OpenTrackUdp ? port : 0;
+}
+
 void TrackingEngine::updateSettings(const HeadTrackingSettings& settings) {
     if (!impl_) {
         return;
@@ -518,6 +591,13 @@ void TrackingEngine::updatePreviewOptions(bool drawLandmarks, bool mirrorPreview
     impl_->drawLandmarks = drawLandmarks;
     impl_->mirrorPreview = mirrorPreview;
 }
+
+void TrackingEngine::captureEyes() { impl_->eyeCommand = 1; }
+void TrackingEngine::resetEyes() {
+    impl_->eyeMode = 0;
+    impl_->eyeCommand = 2;
+}
+void TrackingEngine::setEyeMode(int mode) { impl_->eyeMode = std::clamp(mode, 0, 2); }
 
 void TrackingEngine::requestRecenter() {
     if (impl_) {

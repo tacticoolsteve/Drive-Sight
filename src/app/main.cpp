@@ -2,6 +2,7 @@
 #include "frame_image_provider.hpp"
 
 #include <QEventLoop>
+#include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -42,6 +43,16 @@ int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     application.setWindowIcon(QIcon(QStringLiteral(":/icons/DriveSight.png")));
 
+    if (smokeTest) {
+        try {
+            const auto path = QDir(application.applicationDirPath()).filePath(
+                "assets/models/face_detection_yunet_2023mar.onnx");
+            drivesight::vision::FaceDetector detector(path.toStdString());
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            return 2;
+        }
+    }
     AppController controller;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("frame"), new FrameImageProvider(&controller));

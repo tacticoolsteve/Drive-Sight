@@ -9,7 +9,7 @@ ApplicationWindow {
     minimumWidth: 1120
     minimumHeight: 720
     visible: true
-    title: "Drive-Sight — Head Tracking"
+    title: "Drive-Sight — Head & Eye Tracking"
     color: "#0b0e12"
     font.family: "Segoe UI"
     font.pixelSize: 13
@@ -807,6 +807,7 @@ ApplicationWindow {
                                                 fillMode: Image.PreserveAspectFit
                                                 asynchronous: true
                                                 cache: false
+                                                retainWhileLoading: true
                                                 source: app.hasPreview ? "image://frame/" + app.previewRevision : ""
                                                 visible: app.hasPreview
                                             }
@@ -1023,8 +1024,8 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         anchors.margins: 14
                                         spacing: 5
-                                        DataRow { label: "TRACKING MODE"; value: "Head only (6-DoF)"; valueColor: "#cfe0f1" }
-                                        DataRow { label: "GAME PROFILE"; value: "None (Phase 3)"; valueColor: "#8296ab" }
+                                        DataRow { label: "TRACKING MODE"; value: ["Head only (6-DoF)", "Eyes only", "Head + eyes"][app.eyeMode]; valueColor: "#cfe0f1" }
+                                        DataRow { label: "GAME PROFILE"; value: app.profile; valueColor: "#8296ab" }
                                         DataRow {
                                             label: "GAME OUTPUT"
                                             value: app.outputStatus
@@ -1268,7 +1269,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "EYE TRACKING IS NOT IN THIS BUILD"
+                                text: "EYE CALIBRATION  /  EXPERIMENTAL"
                                 color: "#d9e5f1"
                                 font.pixelSize: 17
                                 font.bold: true
@@ -1276,12 +1277,55 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Drive-Sight 0.1 implements genuine 6-DoF head tracking. Eye and iris estimation, multi-point screen calibration, blink suppression, and combined eye/head blending are Phase 4 work. No eye controls or simulated gaze values are shown here."
+                                text: "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
                                 lineHeight: 1.2
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                color: app.eyesVisible ? window.cSuccess : "#edb966"
+                                text: !app.tracking ? "Tracking stopped" : !app.eyesVisible ? "Waiting for both eyes"
+                                    : app.eyeStep === 5 ? (app.gazeText || "Waiting for gaze")
+                                    : (app.collectingEyes ? "Hold steady" : "Look at ") + "  " +
+                                      ["CENTER", "LEFT", "RIGHT", "TOP", "BOTTOM"][app.eyeStep] + "   ·   " + (app.eyeStep + 1) + " / 5"
+                                font.pixelSize: 18
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                visible: app.eyeRejected
+                                text: "Unclear sample. Keep your head still and retry the displayed target."
+                                color: "#edb966"
+                            }
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                DsButton {
+                                    text: "CAPTURE  /  SPACE"
+                                    enabled: app.eyesVisible && !app.collectingEyes && app.eyeStep < 5
+                                    primary: true
+                                    onClicked: app.captureEyes()
+                                    Shortcut {
+                                        sequence: "Space"
+                                        enabled: window.currentPage === 2 && app.eyesVisible && app.eyeStep < 5 && !app.collectingEyes
+                                        autoRepeat: false
+                                        onActivated: app.captureEyes()
+                                    }
+                                }
+                                DsButton { text: "RESET"; enabled: app.tracking; onClicked: app.resetEyes() }
+                            }
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                Repeater {
+                                    model: ["HEAD", "EYES", "HEAD + EYES"]
+                                    DsButton {
+                                        text: modelData
+                                        enabled: index === 0 || app.eyeStep === 5
+                                        primary: app.eyeMode === index
+                                        onClicked: app.changeEyeMode(index)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1434,7 +1478,7 @@ ApplicationWindow {
                                         id: eyeNote
                                         anchors.fill: parent
                                         anchors.margins: 12
-                                        text: "Eye / gaze calibration is not available yet. It needs the Phase 4 eye landmark and screen mapping pipeline. Calibration profiles will be stored locally and can be recalibrated at any time."
+                                        text: "For gaze calibration, open Eye Tracking. Capture all five targets before selecting eyes-only or combined output."
                                         color: "#6e8297"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
@@ -1498,7 +1542,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "GAME PROFILES ARE PHASE 3 WORK"
+                                text: "GAME PROFILES  /  " + app.profile.toUpperCase()
                                 color: "#d9e5f1"
                                 font.pixelSize: 17
                                 font.bold: true
@@ -1506,12 +1550,23 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "OpenTrack-compatible UDP output is implemented and validated by serialization tests. Shared-memory game adapters, executable detection, automatic profile switching, and default simulator profiles are not implemented yet. No compatibility is claimed without an in-game test."
+                                text: "Choose a starting point for head movement. This replaces head settings, including inversion and deadzones. Output stays unchanged. No game has been verified."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
                                 lineHeight: 1.2
+                            }
+                            Repeater {
+                                model: ["Racing    /    yaw 1.50    pitch 0.75    smoothing 45%",
+                                        "Trucking    /    yaw 1.25    pitch 1.00    smoothing 65%",
+                                        "Flight    /    yaw 1.80    pitch 1.30    smoothing 55%"]
+                                DsButton {
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    primary: app.profile === ["Racing", "Trucking", "Flight"][index]
+                                    onClicked: app.applyPreset(index)
+                                }
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -1743,7 +1798,7 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "OpenTrack UDP sends six little-endian float64 values every processed frame: X, Y, Z in centimetres, then yaw, pitch, and roll in degrees. Changing output settings restarts an active engine."
+                                    text: "OpenTrack UDP sends X, Y, Z in centimetres and yaw, pitch, roll in degrees. Output settings apply on the next processed frame. Eyes-only pauses packets when gaze is lost."
                                     color: "#6c8196"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1921,7 +1976,7 @@ ApplicationWindow {
                                     ColumnLayout {
                                         spacing: 2
                                         Text { text: "DRIVE-SIGHT"; color: "#f1f6fb"; font.pixelSize: 22; font.bold: true; font.letterSpacing: 1.8 }
-                                        Text { text: "Version " + app.version + " — Phase 1 foundation with working head tracking"; color: "#7f93a7"; font.pixelSize: 12 }
+                                        Text { text: "Version " + app.version + " — Windows validation candidate"; color: "#7f93a7"; font.pixelSize: 12 }
                                     }
                                 }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
@@ -1935,7 +1990,7 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Implemented in this build: camera discovery and capture, live YuNet landmark inference, solvePnP head pose estimation, neutral calibration, smoothing, deadzone/inversion/sensitivity controls, confidence-aware loss recovery, real-time head visualization, and OpenTrack-compatible UDP output. See DEVELOPMENT_STATUS.md for verified and unverified items."
+                                    text: "Includes head tracking, experimental five-point eye calibration, combined output, three manual presets and OpenTrack UDP. Gaze accuracy and game compatibility are unverified."
                                     color: "#7f93a7"
                                     font.pixelSize: 12
                                     wrapMode: Text.WordWrap
@@ -1943,7 +1998,7 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Not implemented yet: eye/gaze tracking, combined eye/head tracking, interactive response curve editor, game profiles, native TrackIR/FreeTrack client adapters, global hotkeys, camera exposure controls, and installer packaging."
+                                    text: "Unavailable in this version: response curve editing, native TrackIR and FreeTrack adapters, global hotkeys and camera exposure controls."
                                     color: "#71859a"
                                     font.pixelSize: 12
                                     wrapMode: Text.WordWrap
@@ -1998,6 +2053,23 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+    }
+
+    // Position the peripheral targets relative to the whole window.
+    Rectangle {
+        visible: window.currentPage === 2 && app.tracking && app.eyeStep > 0 && app.eyeStep < 5
+        z: 10
+        width: 24; height: 24; radius: 12
+        x: (app.eyeStep === 1 ? 0.04 : app.eyeStep === 2 ? 0.96 : 0.5) * parent.width - radius
+        y: (app.eyeStep === 3 ? 0.07 : app.eyeStep === 4 ? 0.93 : 0.5) * parent.height - radius
+        color: "#0b0e12"
+        border.color: app.collectingEyes ? window.cSuccess : window.cAccent
+        border.width: 2
+        Rectangle {
+            anchors.centerIn: parent
+            width: 8; height: 8; radius: 4
+            color: parent.border.color
         }
     }
 }

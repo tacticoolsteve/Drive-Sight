@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(DriveSight VERSION 0.1.0 LANGUAGES CXX)
+project(DriveSight VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,6 +62,7 @@ if(DRIVESIGHT_BUILD_VISION)
         set(DRIVESIGHT_HAVE_VISION ON)
         add_library(drivesight_vision STATIC
             src/vision/src/camera.cpp
+            src/vision/src/eyes.cpp
             src/vision/src/face_detector.cpp
             src/vision/src/head_pose_solver.cpp
             src/vision/src/tracking_engine.cpp
@@ -85,7 +86,7 @@ endif()
 # ---------------------------------------------------------------------------
 set(DRIVESIGHT_HAVE_APP OFF)
 if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
-    find_package(Qt6 6.5 QUIET COMPONENTS Quick Gui Qml QuickControls2)
+    find_package(Qt6 6.8 QUIET COMPONENTS Quick Gui Qml QuickControls2)
     if(Qt6_FOUND)
         message(STATUS "Drive-Sight Qt: ${Qt6_VERSION}")
         set(DRIVESIGHT_HAVE_APP ON)
@@ -121,7 +122,6 @@ if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
         )
         target_compile_definitions(drive_sight PRIVATE
             DRIVESIGHT_VERSION="${PROJECT_VERSION}"
-            DRIVESIGHT_MODEL_PATH="${CMAKE_CURRENT_BINARY_DIR}/assets/models/face_detection_yunet_2023mar.onnx"
         )
         drivesight_enable_warnings(drive_sight)
 

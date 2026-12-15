@@ -28,6 +28,7 @@ public:
     bool read(cv::Mat& frame);
 
     int index() const { return index_; }
+    const std::string& backendName() const { return backendName_; }
     CameraFormat actualFormat() const { return actual_; }
     CameraFormat requestedFormat() const { return requested_; }
 

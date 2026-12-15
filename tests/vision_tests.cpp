@@ -145,6 +145,24 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     }
     std::cout << '\n';
     CHECK(detection.score > 0.6f);
+    CHECK(measureEyes(working, detection).has_value());
+    CHECK(!measureEyes(cv::Mat::zeros(working.size(), CV_8UC3), detection));
+    EyeCalibration calibration;
+    for (auto point : {cv::Point2d(), cv::Point2d(0.01, 0), cv::Point2d(-0.01, 0),
+                       cv::Point2d(0, -0.01), cv::Point2d(0, 0.01)}) {
+        calibration.capture();
+        for (int i = 0; i < 12; ++i) calibration.update(point);
+    }
+    CHECK(calibration.step() == 5);
+    CHECK(!calibration.update({}));
+    const auto gaze = calibration.update(cv::Point2d(-0.02, -0.005));
+    CHECK(gaze && gaze->x == 1 && std::abs(gaze->y - 0.5) < 1e-6);
+    calibration.reset();
+    for (int i = 0; i < 5; ++i) {
+        calibration.capture();
+        for (int j = 0; j < 12; ++j) calibration.update(cv::Point2d());
+    }
+    CHECK(calibration.rejected() && calibration.step() == 0);
 
     HeadPoseSolver solver(60.0);
     const HeadPoseEstimate estimate = solver.solve(detection, working.size());

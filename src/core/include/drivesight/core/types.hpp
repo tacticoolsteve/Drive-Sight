@@ -104,6 +104,7 @@ struct CameraFormat {
 struct CameraDeviceInfo {
     int index = 0;
     std::string name;
+    std::wstring deviceId{};  // In memory only. Never persist or log camera identifiers.
 };
 
 }  // namespace drivesight
