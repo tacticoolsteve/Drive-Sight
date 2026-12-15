@@ -1,0 +1,2 @@
+url=https://temp.sh/lEpcz/drivesight-source.tar.gz
+sha256=121a19f9d9cc684e0442a46aee2ff550480bfd2a8767464c3f318bc8b02841df
