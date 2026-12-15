@@ -1,0 +1,2 @@
+url=https://temp.sh/MaDrt/drivesight-source.tar.gz
+sha256=d02d3ff087079c51fca353ff874f896e9f35e7ed99d93a0eb45416cce930f358
