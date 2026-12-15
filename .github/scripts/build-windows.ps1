@@ -20,6 +20,7 @@ function Invoke-Checked {
         $lines += $line
     }
     $code = $LASTEXITCODE
+    $script:LastInvokeOutput = $lines
     if ($code -ne 0) {
         $tail = ($lines | Select-Object -Last 25) -join " | "
         Stop-Build "$Label failed with exit code $code. Last output: $tail"
@@ -42,6 +43,10 @@ try {
     }
     $qtRootCmake = $qtRoot.Replace("\", "/")
     Write-Host "Qt root: $qtRoot"
+    if (-not (Test-Path (Join-Path $qtRoot "lib\cmake\Qt6\Qt6Config.cmake"))) {
+        $top = (Get-ChildItem $qtRoot -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty FullName) -join " | "
+        Stop-Build "Qt6Config.cmake was not found under $qtRoot. Contents: $top"
+    }
 
     # --- Visual Studio developer environment and Ninja -----------------------
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
@@ -137,7 +142,19 @@ try {
         "-DDRIVESIGHT_BUILD_APPS=ON",
         "-DDRIVESIGHT_BUILD_TESTS=ON"
     )
+    $configureText = ($script:LastInvokeOutput -join "`n")
+    $relevant = ($script:LastInvokeOutput | Where-Object { $_ -match "Qt|OpenCV|Drive-Sight|warning|WARNING|not found" } | Select-Object -Last 30) -join " | "
+    if ($configureText -notmatch "Drive-Sight OpenCV:") {
+        Stop-Build "OpenCV was not enabled by CMake. Configure output: $relevant"
+    }
+    if ($configureText -notmatch "Drive-Sight Qt:") {
+        Stop-Build "Qt desktop application was not enabled by CMake. Configure output: $relevant"
+    }
     Invoke-Checked -Label "CMake build" -Exe "cmake" -Arguments @("--build", "build", "--parallel", "2")
+    if (-not (Test-Path "build\DriveSight.exe")) {
+        $exes = (Get-ChildItem "build" -Recurse -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName) -join " | "
+        Stop-Build "DriveSight.exe was not produced by the build. Built executables: $exes"
+    }
 
     $opencvWorld = Get-ChildItem "$opencvDir\x64\*\bin\opencv_world*.dll" | Select-Object -First 1
     if (-not $opencvWorld) { Stop-Build "OpenCV runtime DLL directory was not found under $opencvDir" }
