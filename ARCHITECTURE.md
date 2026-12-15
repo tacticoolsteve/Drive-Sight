@@ -211,18 +211,11 @@ consumed by most target games.
 DataID, camera dimensions, yaw/pitch/roll in radians, X/Y/Z in millimetres, raw
 pose fields, marker points, and the legacy trailer. FreeTrack defines positive
 yaw and roll to the left, so the serializer negates canonical yaw and roll.
-Tests verify byte offsets and values. The Windows writer publishes the final six axes using the OpenTrack bridge sign convention. Bundled
-client DLLs are excluded.
-
-### TrackIR NPClient (not implemented)
-
-The TrackIR NPClient API is proprietary and historically reverse engineered by
-third-party projects. NaturalPoint's SDK EULA restricts competitive use and
-reverse engineering, and the TrackIR software EULA restricts use with
-emulators. Drive-Sight does not ship or call NaturalPoint binaries, does not
-inject DLLs, and does not manipulate game memory. Any future clean-room NPClient
-compatibility layer needs a legal review and a deliberate distribution
-decision. See [COMPATIBILITY.md](COMPATIBILITY.md).
+Tests verify byte offsets and values. The Windows writer publishes the final six axes using the OpenTrack bridge sign convention. The separate GPL client in client/ reads the same mapping under FT_Mutext.
+The application temporarily registers its directory in the user registry,
+backs up the prior path and checks ownership before restoring it.
+The DLL opens the mapping per poll and reports an active neutral frame when
+the publisher supplies camera dimensions. See COMPATIBILITY.md.
 
 ## Interface architecture
 
@@ -278,7 +271,7 @@ unstable or indistinguishable samples and maps the result to normalized axes.
 A low-pass filter smooths the result. Head motion and blinks can contaminate
 the measurement. No dedicated iris network or blink classifier is present.
 
-Eyes-only maps horizontal and vertical movement to ±25° and ±15° and skips
-UDP on missing measurements. Combined mode adds up to ±10° and ±6° to head
+Eyes-only maps horizontal and vertical movement to ±25° and ±15° and fades
+back to neutral on sustained eye loss. Combined mode adds up to ±10° and ±6° to head
 output. The controller serializes engine transitions with a future polled by
 the GUI timer. Windows device identifiers remain in memory for reconnect.

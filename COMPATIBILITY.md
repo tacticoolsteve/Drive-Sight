@@ -10,7 +10,7 @@
 - **Planned / theoretical** — plausible based on the game's engine or
   community mods, but not verified.
 
-Drive-Sight 0.3.0 supports UDP and experimental Windows FreeTrack shared memory. It does not ship an NPClient DLL or SimConnect output. OpenTrack UDP is normally consumed by OpenTrack or a
+Drive-Sight 0.3.1 supports UDP and experimental Windows FreeTrack shared memory. It includes an experimental x64 NPClient for unencrypted profiles. OpenTrack UDP is normally consumed by OpenTrack or a
 community mod, not directly by the target games listed below. Therefore the
 Drive-Sight integration status for every game is **not verified / no in-game
 compatibility claimed**.
@@ -26,8 +26,8 @@ secondary sources as leads to verify in the actual game build; do not turn
 | Assetto Corsa | TrackIR/FreeTrack-style NPClient interface (researched; not verified by Drive-Sight) | Typically 6-DoF head pose (yaw, pitch, roll, X/Y/Z) | Start tracker before game; head-tracking module/settings in Content Manager | Community/vendor reports; no first-party protocol document located. Needs NPClient-compatible client layer. | Not implemented, unverified |
 | Assetto Corsa Competizione | TrackIR/FreeTrack-style interface; Real Head Motion supports an `enableTrackIR` flag | 6-DoF head pose (game-camera limitations apply) | `Documents/Assetto Corsa Competizione/Config/cameraSettings.json` → `"enableTrackIR": 1`; camera view settings | `enableTrackIR` evidence comes from a third-party Real Head Motion author post; TrackIR support arrived post-launch. | Not implemented, unverified |
 | Assetto Corsa EVO | Native TrackIR support added in v0.9.1 (Sep 2026, per Kunos news); community UDP mod existed earlier | TrackIR head pose; community mod reads 48-byte OpenTrack UDP on port 4242 | TrackIR tab/settings in game for native support; community mod requires its own installation | Reports conflict on whether third-party NPClient emulators work with v0.9.1 and whether FreeTrack-only vs NPClient-only is needed. Native game is not an OpenTrack UDP receiver. | OpenTrack UDP sender exists; no in-game test; native TrackIR adapter not built |
-| American Truck Simulator | TrackIR-compatible client | Six axes | Enable head tracking and start the sender first | Requires an installed client. See README for direct and UDP setup. | Experimental, unverified |
-| Euro Truck Simulator 2 | TrackIR/FreeTrack (NPClient) | 6-DoF head pose | `config.cfg` in Documents → `uset g_trackir "1"`; bind activation key | Same config rewrite caveat; Tobii entry is unrelated hardware eye tracking. Requires NPClient compatibility layer. | Not implemented, unverified |
+| American Truck Simulator | TrackIR-compatible client | Six axes | Enable head tracking and start the sender first | Client bundled. See README for direct and UDP setup. | Experimental, unverified |
+| Euro Truck Simulator 2 | TrackIR/FreeTrack (NPClient) | 6-DoF head pose | `config.cfg` in Documents → `uset g_trackir "1"`; bind activation key | Same config rewrite caveat; Tobii entry is unrelated hardware eye tracking. Experimental bundled client. | Unverified |
 | BeamNG.drive | TrackIR (proprietary client points) | TrackIR 6-DoF; game applies positional offsets in supported cameras | Launch tracker before game | Community/staff reports: works in interior and orbit cameras; positional TrackIR offsets ignored while native VR is used (v0.30.3 note). Needs NPClient-compatible layer. | Not implemented, unverified |
 | iRacing | TrackIR (NPClient) | 6-DoF head pose | Enable head tracking in sim options; start tracker first | Exact current settings label not verified from an iRacing-owned doc. Needs NPClient-compatible layer; anti-cheat considerations for any DLL. | Not implemented, unverified |
 | Automobilista 2 | TrackIR (NPClient) | 6-DoF; camera restrictions vary by build | Start tracker before game; TrackIR software historically needed a game-list update | Early builds only allowed tracking in helmet cam; later changelog added TrackIR camera options. Current restrictions not verified first-hand. | Not implemented, unverified |
@@ -69,9 +69,9 @@ secondary sources as leads to verify in the actual game build; do not turn
   and [proto-ft writer](https://github.com/opentrack/opentrack/blob/master/proto-ft/ftnoir_protocol_ft.cpp).
 - Games typically expect `freetrackclient.dll`/`freetrackclient64.dll` and/or a
   registry path (`HKCU\Software\Freetrack\FreetrackClient\Path`). Drive-Sight
-  0.3.0 creates the mapping and leaves existing client registration untouched.
+  0.3.1 uses temporary per-user NPClient registration during direct tracking.
 
-### TrackIR NPClient (not implemented)
+### TrackIR NPClient (experimental x64)
 
 - Games load `NPClient.dll`/`NPClient64.dll` from the path in
   `HKCU\Software\NaturalPoint\NATURALPOINT\NPClient Location`.

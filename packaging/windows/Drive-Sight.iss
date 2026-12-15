@@ -2,7 +2,7 @@
 ; Built by .github/workflows/windows-release.yml.
 
 #define MyAppName "Drive-Sight"
-#define MyAppVersion "0.3.0"
+#define MyAppVersion "0.3.1"
 #define MyAppPublisher "Drive-Sight"
 #define MyAppExeName "DriveSight.exe"
 

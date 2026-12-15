@@ -45,17 +45,16 @@ ApplicationWindow {
     property int pendingMode: -1
     Timer { id: centerNotice; interval: 1800 }
     property int currentPage: 0
-    onCurrentPageChanged: if (currentPage !== 9 && hotkeys.recording >= 0) hotkeys.record(-1)
+    onCurrentPageChanged: if (currentPage !== 6 && hotkeys.recording >= 0) hotkeys.record(-1)
     property var navModel: [
         { title: "Dashboard" },
         { title: "Head Tracking" },
         { title: "Eye Tracking" },
         { title: "Calibration" },
-        { title: "Response Curves" },
         { title: "Game Setup" },
         { title: "Camera" },
         { title: "Settings" },
-        { title: "Diagnostics" }, { title: "Hotkeys" }
+        { title: "Diagnostics" }
 
     ]
 
@@ -1286,7 +1285,7 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Translation sensitivity, movement limits, and graphical response curves are supported by the core pipeline. Their dedicated editor and persistence controls are planned for a later step."
+                                    text: "Adjust sensitivity first, then add just enough dead zone to keep the view still. Change individual axis directions in Settings."
                                     color: "#5f7388"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1307,6 +1306,7 @@ ApplicationWindow {
                         ColumnLayout {
                             anchors.centerIn: parent
                             width: Math.min(parent.width - 80, 680)
+                            anchors.verticalCenterOffset: app.tracking && app.eyeStep < 5 ? 132 : 0
                             spacing: 12
                             Rectangle {
                                 width: 34; height: 3; radius: 1.5; color: window.cAccent
@@ -1314,7 +1314,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "EYE CALIBRATION  /  EXPERIMENTAL"
+                                text: "EYE CALIBRATION" + (app.eyeStep === 5 ? "  ·  5 / 5" : "")
                                 color: "#d9e5f1"
                                 font.pixelSize: 17
                                 font.bold: true
@@ -1322,7 +1322,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: app.eyeStep === 5 ? "Choose a tracking mode in the top bar or confirm below to return to the dashboard." : "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Stopping clears calibration."
+                                text: app.eyeStep === 5 ? "Choose a tracking mode in the top bar or confirm below to return to the dashboard." : "Start tracking and hold your head still. Maximize the window. Look at the center first, then at each target, then press Space without shifting your gaze. Hold until the next prompt. Completed targets are saved per camera and resolution."
                                 color: "#8296ab"
                                 font.pixelSize: 13
                                 wrapMode: Text.WordWrap
@@ -1332,7 +1332,7 @@ ApplicationWindow {
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 color: app.eyesVisible ? window.cSuccess : "#edb966"
-                                text: app.eyeStep === 5 ? "Calibration complete" : !app.tracking ? "Tracking stopped" : !app.eyesVisible ? "Waiting for both eyes"
+                                text: app.eyeStep === 5 ? (app.eyesVisible ? "Calibration complete" : "Calibration saved · waiting for eyes") : !app.tracking ? "Tracking stopped" : !app.eyesVisible ? "Waiting for both eyes"
                                     : app.collectingEyes ? "Hold steady   " + app.eyeProgress + " / 12"
                                     : "Look at  " +
                                       ["CENTER", "LEFT", "RIGHT", "TOP", "BOTTOM"][app.eyeStep] + "   ·   " + (app.eyeStep + 1) + " / 5"
@@ -1347,7 +1347,7 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.alignment: Qt.AlignHCenter
                                 DsButton {
-                                    visible: app.eyeStep < 5
+                                    visible: app.eyeStep < 5 && app.tracking
                                     text: "CAPTURE  /  SPACE"
                                     enabled: app.eyesVisible && !app.collectingEyes && app.eyeStep < 5
                                     primary: true
@@ -1370,7 +1370,8 @@ ApplicationWindow {
                                     text: "DASHBOARD"
                                     onClicked: window.currentPage = 0
                                 }
-                                DsButton { text: "RESET"; enabled: app.tracking; onClicked: app.resetEyes() }
+                                DsButton { text: "START TRACKING"; primary: true; visible: !app.tracking; onClicked: app.startTracking() }
+                                DsButton { text: "RESET"; visible: app.tracking; onClicked: app.resetEyes() }
                             }
                         }
                     }
@@ -1535,43 +1536,7 @@ ApplicationWindow {
                 }
 
                 // =========================================================
-                // 05 Response Curves
-                // =========================================================
-                Item {
-                    Panel {
-                        anchors.fill: parent
-                        anchors.margins: 18
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 80, 700)
-                            spacing: 12
-                            Rectangle {
-                                width: 34; height: 3; radius: 1.5; color: window.cAccent
-                                Layout.alignment: Qt.AlignHCenter
-                            }
-                            Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: "INTERACTIVE CURVE EDITOR PENDING"
-                                color: "#d9e5f1"
-                                font.pixelSize: 17
-                                font.bold: true
-                                font.letterSpacing: 0.8
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: "The tracking core already evaluates monotone cubic response curves per axis, and the recentered output uses them. A graphical editor for adding, dragging, resetting, copying, and saving curves is not connected to the interface yet."
-                                color: "#8296ab"
-                                font.pixelSize: 13
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignHCenter
-                                lineHeight: 1.2
-                            }
-                        }
-                    }
-                }
-
-                // =========================================================
-                // 06 Game Profiles
+                // 05 Game Profiles
                 // =========================================================
                 Item {
                     Panel {
@@ -1619,7 +1584,14 @@ ApplicationWindow {
                                     currentIndex: app.outputModes.indexOf(app.outputMode)
                                     onActivated: app.outputMode = app.outputModes[currentIndex]
                                 }
-                                Text { text: app.outputMode === "Direct shared memory" ? "Experimental  ·  Close OpenTrack first" : app.bridgeMessage; color: window.cMuted; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text { text: app.outputMode === "Direct shared memory" ? app.clientStatus : app.bridgeMessage; color: window.cMuted; Layout.fillWidth: true; elide: Text.ElideRight }
+                                DsButton {
+                                    visible: app.clientConflict
+                                    text: "Switch for this session"
+                                    onClicked: app.useSessionClient()
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: "Temporarily replace the registered game client. Stop tracking to restore it."
+                                }
                                 DsButton { text: app.tracking ? "Stop" : "Start tracking"; primary: !app.tracking; onClicked: app.shortcut(0) }
                             }
                             Rectangle {
@@ -1636,7 +1608,7 @@ ApplicationWindow {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "American Truck Simulator"; font.pixelSize: 16; color: window.cText; font.bold: true }
+                                Text { text: "ATS & Euro Truck Simulator 2"; font.pixelSize: 16; color: window.cText; font.bold: true }
                                 Item { Layout.fillWidth: true }
                                 DsButton { text: guide.visible ? "Hide guide" : "Show guide"; onClicked: guide.visible = !guide.visible }
                             }
@@ -1647,7 +1619,7 @@ ApplicationWindow {
                                 Text {
                                     Layout.fillWidth: true; color: "#b7cbe1"; wrapMode: Text.WordWrap; lineHeight: 1.25
                                     text: app.outputMode === "Direct shared memory"
-                                        ? "Leave the compatible game client installed. Close ATS and OpenTrack. Start Drive-Sight tracking, recenter, then launch ATS. If the view stays still, close ATS and switch to OpenTrack UDP. Direct mode is unverified."
+                                        ? "Close the game and OpenTrack. Start tracking, approve a temporary client switch if prompted, then recenter and launch the game. The bundled x64 client is experimental. Stop tracking to restore your previous client."
                                         : "Close ATS and OpenTrack. Create the UDP profile below, then select Drive-Sight ATS 3.ini in OpenTrack and press Start. Start Drive-Sight, look forward and recenter. Check the preview before launching ATS. Use only Drive-Sight for centering."
                                 }
                                 DsButton { text: "Create OpenTrack profile  ·  UDP 4242"; onClicked: app.configureTruck() }
@@ -1657,7 +1629,7 @@ ApplicationWindow {
                     }
                 }
                 // =========================================================
-                // 07 Camera
+                // 06 Camera
                 // =========================================================
                 Item {
                     RowLayout {
@@ -1721,7 +1693,7 @@ ApplicationWindow {
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
                                 DataRow { label: "NEGOTIATED FORMAT"; value: app.actualFormatText }
                                 DataRow { label: "CAPTURE BACKEND"; value: app.cameraBackend }
-                                DataRow { label: "CONNECTION"; value: app.tracking ? (app.cameraConnected ? "Connected" : "Reconnecting...") : "Released"; valueColor: app.tracking && !app.cameraConnected ? window.cWarn : "#cfddec" }
+                                DataRow { label: "CONNECTION"; value: app.tracking ? (app.cameraConnected ? "Connected" : app.status) : "Released"; valueColor: app.tracking && !app.cameraConnected ? window.cWarn : "#cfddec" }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Layout.topMargin: 6
@@ -1780,7 +1752,7 @@ ApplicationWindow {
                                 Text { text: "DRIVER CONTROLS"; color: "#6f8499"; font.pixelSize: 10; font.letterSpacing: 0.9 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Exposure, brightness, and contrast controls are not implemented in this build. The camera preview is mirrored by default and can be changed in Settings."
+                                    text: "For steadier tracking, light your face evenly. Use Windows camera settings for exposure and Settings for preview mirroring."
                                     color: "#7f93a7"
                                     font.pixelSize: 12
                                     wrapMode: Text.WordWrap
@@ -1792,7 +1764,7 @@ ApplicationWindow {
                 }
 
                 // =========================================================
-                // 08 Settings
+                // 07 Settings
                 // =========================================================
                 Item {
                     RowLayout {
@@ -1802,7 +1774,7 @@ ApplicationWindow {
 
                         Panel {
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 460
+                            Layout.minimumWidth: 390
                             Layout.fillHeight: true
                             ColumnLayout {
                                 anchors.fill: parent
@@ -1842,10 +1814,11 @@ ApplicationWindow {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 10
-                                    Text { text: "UDP destination port"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 150 }
+                                    Text { text: "UDP port"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 150 }
                                     TextField {
                                         id: portField
-                                        Layout.preferredWidth: 140
+                                        enabled: app.outputMode === "OpenTrack UDP"
+                                        Layout.preferredWidth: 96
                                         implicitHeight: 34
                                         text: app.outputPort
                                         color: "#e8eef5"
@@ -1858,11 +1831,11 @@ ApplicationWindow {
                                             if (!isNaN(parsed)) {
                                                 app.outputPort = parsed;
                                             }
-                                            text = app.outputPort;
+                                            text = Qt.binding(function() { return app.outputPort.toString() });
                                         }
                                     }
                                     Text {
-                                        text: app.outputMode === "Direct shared memory" ? "UDP disabled" : "UDP sends to 127.0.0.1" + ":" + app.outputPort
+                                        text: app.outputMode === "OpenTrack UDP" ? "127.0.0.1" : "Off"
                                         color: "#71859a"
                                         font.pixelSize: 11
                                     }
@@ -1874,7 +1847,7 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "OpenTrack UDP sends X, Y, Z in centimetres and yaw, pitch, roll in degrees. Output settings apply on the next processed frame. Eyes-only pauses packets when gaze is lost."
+                                    text: "OpenTrack UDP sends X, Y, Z in centimetres and yaw, pitch, roll in degrees. Output settings apply on the next processed frame. Gaze briefly holds through blinks and fades on sustained loss."
                                     color: "#6c8196"
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1884,48 +1857,44 @@ ApplicationWindow {
                         }
 
                         Panel {
-                            Layout.preferredWidth: 390
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 430
                             Layout.fillHeight: true
                             ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 18
-                                spacing: 10
-                                Text {
-                                    text: "LOCAL DATA & PRIVACY"
-                                    color: "#a9b9ca"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    font.letterSpacing: 1.1
+                                spacing: 14
+                                Text { text: "GLOBAL HOTKEYS"; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.1; color: window.cText }
+                                Text { text: "Click a binding and press keys. Escape cancels."; color: window.cMuted }
+                                Repeater {
+                                    model: ["Start / stop tracking", "Pause / resume output", "Recenter", "Toggle head tracking", "Toggle eye tracking"]
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text { Layout.fillWidth: true; text: modelData; color: window.cText; font.pixelSize: 14 }
+                                        DsButton {
+                                            Layout.preferredWidth: 148
+                                            primary: hotkeys.recording === index
+                                            text: primary ? "Press keys…" : hotkeys.bindings[index]
+                                            onClicked: hotkeys.record(index)
+                                        }
+                                        DsButton { text: "Clear"; enabled: hotkeys.bindings[index] !== "Unassigned" || hotkeys.recording === index; onClicked: hotkeys.clear(index) }
+                                    }
                                 }
-                                DataRow { label: "SETTINGS STORAGE"; value: "Local QSettings store" }
-                                DataRow { label: "VIDEO UPLOAD"; value: "None" }
-                                DataRow { label: "CLOUD INFERENCE"; value: "None" }
-                                DataRow { label: "ACCOUNT REQUIRED"; value: "No" }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Drive-Sight processes frames locally. Stopping tracking releases the camera. No camera recording is saved by default, and no telemetry or advertising is included."
-                                    color: "#7f93a7"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
+                                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cWarn; text: hotkeys.feedback }
+                                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cMuted
+                                    text: "Pause keeps the webcam and calibration active while suspending game output. Complete eye calibration before enabling eyes. Turning off the last active input pauses output." }
+                                Text { text: "AXIS INVERSION"; font.pixelSize: 11; font.bold: true; font.letterSpacing: 1.1; color: window.cText }
+                                RowLayout {
+                                    spacing: 14
+                                    DsCheck { implicitWidth: 110; label: "Invert yaw"; checked: app.invertYaw; onToggledByUser: function(v) { app.invertYaw = v } }
+                                    DsCheck { implicitWidth: 110; label: "Invert pitch"; checked: app.invertPitch; onToggledByUser: function(v) { app.invertPitch = v } }
+                                    DsCheck { implicitWidth: 110; label: "Invert roll"; checked: app.invertRoll; onToggledByUser: function(v) { app.invertRoll = v } }
                                 }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
-                                Text {
-                                    text: "ACTIVE MODEL"
-                                    color: "#6f8499"
-                                    font.pixelSize: 10
-                                    font.letterSpacing: 0.9
-                                }
-                                Text {
-                                    text: app.modelName
-                                    color: "#cfdce9"
-                                    font.pixelSize: 12
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Face geometry is estimated with OpenCV solvePnP and a generic five-point face model. Per-camera intrinsic calibration is planned."
-                                    color: "#6c8196"
-                                    font.pixelSize: 11
-                                    wrapMode: Text.WordWrap
+                                RowLayout {
+                                    spacing: 14
+                                    DsCheck { implicitWidth: 110; label: "Invert X"; checked: app.invertX; onToggledByUser: function(v) { app.invertX = v } }
+                                    DsCheck { implicitWidth: 110; label: "Invert Y"; checked: app.invertY; onToggledByUser: function(v) { app.invertY = v } }
+                                    DsCheck { implicitWidth: 110; label: "Invert Z"; checked: app.invertZ; onToggledByUser: function(v) { app.invertZ = v } }
                                 }
                                 Item { Layout.fillHeight: true }
                             }
@@ -1934,7 +1903,7 @@ ApplicationWindow {
                 }
 
                 // =========================================================
-                // 09 Diagnostics
+                // 08 Diagnostics
                 // =========================================================
                 Item {
                     RowLayout {
@@ -2029,48 +1998,7 @@ ApplicationWindow {
                     }
                 }
 
-                Item {
-                    Panel {
-                        anchors.fill: parent; anchors.margins: 18
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            width: Math.min(680, parent.width - 60)
-                            spacing: 14
-                            Text { text: "Global hotkeys"; font.pixelSize: 22; color: window.cText }
-                            Text { text: "Optional • Click a binding and press a shortcut. Escape cancels."; color: window.cMuted }
-                            Repeater {
-                                model: ["Start / stop tracking", "Pause / resume output", "Recenter", "Toggle head tracking", "Toggle eye tracking"]
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { Layout.fillWidth: true; text: modelData; color: window.cText; font.pixelSize: 14 }
-                                    DsButton {
-                                        Layout.preferredWidth: 210
-                                        primary: hotkeys.recording === index
-                                        text: primary ? "Press keys…" : hotkeys.bindings[index]
-                                        onClicked: hotkeys.record(index)
-                                    }
-                                    DsButton { text: "Clear"; onClicked: hotkeys.clear(index) }
-                                }
-                            }
-                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cWarn; text: hotkeys.feedback }
-                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.cMuted
-                                text: "Pause keeps the webcam and calibration active while suspending game output. Complete eye calibration before enabling eyes. Turning off the last active input pauses output." }
-                            Text { text: "Axis inversion"; font.pixelSize: 16; color: window.cText }
-                            RowLayout {
-                                spacing: 32
-                                DsCheck { label: "Invert yaw"; checked: app.invertYaw; onToggledByUser: function(v) { app.invertYaw = v } }
-                                DsCheck { label: "Invert pitch"; checked: app.invertPitch; onToggledByUser: function(v) { app.invertPitch = v } }
-                                DsCheck { label: "Invert roll"; checked: app.invertRoll; onToggledByUser: function(v) { app.invertRoll = v } }
-                            }
-                            RowLayout {
-                                spacing: 32
-                                DsCheck { label: "Invert X"; checked: app.invertX; onToggledByUser: function(v) { app.invertX = v } }
-                                DsCheck { label: "Invert Y"; checked: app.invertY; onToggledByUser: function(v) { app.invertY = v } }
-                                DsCheck { label: "Invert Z"; checked: app.invertZ; onToggledByUser: function(v) { app.invertZ = v } }
-                            }
-                        }
-                    }
-                }
+
             }
         }
     }
@@ -2089,7 +2017,7 @@ ApplicationWindow {
 
     // Position the peripheral targets relative to the whole window.
     Rectangle {
-        visible: window.currentPage === 2 && app.tracking && app.eyeStep > 0 && app.eyeStep < 5
+        visible: window.currentPage === 2 && app.tracking && app.eyeStep < 5
         z: 10
         width: 24; height: 24; radius: 12
         x: (app.eyeStep === 1 ? 0.04 : app.eyeStep === 2 ? 0.96 : 0.5) * parent.width - radius

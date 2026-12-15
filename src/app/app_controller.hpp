@@ -17,6 +17,8 @@
 class AppController : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(QString clientStatus MEMBER clientStatus_ NOTIFY stateChanged)
+    Q_PROPERTY(bool clientConflict MEMBER clientConflict_ NOTIFY stateChanged)
     Q_PROPERTY(int eyeMode MEMBER eyeMode_ NOTIFY settingsChanged)
     Q_PROPERTY(int eyeStep MEMBER eyeStep_ NOTIFY snapshotChanged)
     Q_PROPERTY(bool collectingEyes MEMBER collectingEyes_ NOTIFY snapshotChanged)
@@ -204,6 +206,7 @@ public:
     Q_INVOKABLE void stopTracking();
     Q_INVOKABLE void refreshCameras();
     Q_INVOKABLE void recenter();
+    Q_INVOKABLE void useSessionClient();
     Q_INVOKABLE void resetHeadSettings();
 
 signals:
@@ -222,6 +225,12 @@ private:
     std::shared_ptr<std::atomic_bool> abandoned_;
     std::future<QString> transition_;
     bool pendingTransition_ = false;
+    void syncClient(bool consent = false);
+    QString clientStatus_ = "Start tracking before launching the game";
+    bool clientConflict_ = false;
+    void* clientLease_ = nullptr;
+    QString priorClient_;
+    QString calibrationKey_;
     int eyeStep_ = 0;
     int eyeMode_ = 0;
     bool eyesVisible_ = false;

@@ -168,9 +168,16 @@ void testStaticImageDetection(const std::string& modelPath, const std::string& i
     }
     CHECK(calibration.step() == 5);
     CHECK(!calibration.update({}));
-    const auto gaze = calibration.update(cv::Point2d(-0.02, -0.005));
-    CHECK(gaze && gaze->x == 1 && std::abs(gaze->y - 0.38 / 0.88) < 1e-6);
+    EyeCalibration restored;
+    CHECK(restored.restore(calibration.targets()));
+    CHECK(!restored.restore({}));
+    restored.center({-0.012, 0.007});
+    CHECK(cv::norm(*restored.update(cv::Point2d(-0.012, 0.007))) == 0);
+    EyeSample gaze;
+    for (int i = 0; i < 120; ++i) gaze = calibration.update(cv::Point2d(-0.02, -0.005));
+    CHECK(gaze && std::abs(gaze->x - 1) < 1e-5 && std::abs(gaze->y - 0.38 / 0.88) < 1e-5);
     calibration.update({});
+    calibration.center({0,0});
     const auto centered = calibration.update(cv::Point2d(0.001, -0.001));
     CHECK(centered && cv::norm(*centered) == 0);
     calibration.reset();

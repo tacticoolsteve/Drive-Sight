@@ -32,6 +32,7 @@ public:
     void close();
     int clientId() const;
 private:
+    void* mutex_ = nullptr;
     void* mapping_ = nullptr;
     void* view_ = nullptr;
     std::uint32_t sequence_ = 0;

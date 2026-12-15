@@ -195,7 +195,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
     impl.epoch = Clock::now();
     impl.eyeCommand = 0;
     impl.paused = false;
-    impl.eyeMode = 0;
+    impl.eyeMode = options.eyeMode;
     impl.running = true;
     impl.stopRequested = false;
     impl.drawLandmarks = options.drawLandmarks;
@@ -262,6 +262,11 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     ++fpsWindowFrames;
                 } else {
                     ++failures;
+                    // A single late sample must not blank the preview or reopen the device.
+                    if (failures < 3) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(35));
+                        continue;
+                    }
                     rawImpl->captureHealthy.store(false);
                     {
                         std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
@@ -272,14 +277,14 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         rawImpl->snapshot.eyesVisible = false;
                         rawImpl->snapshot.metrics.captureFps = 0;
                         rawImpl->snapshot.metrics.processingFps = 0;
-                        if (failures == 1) {
+                        if (failures == 3) {
                             rawImpl->snapshot.status = "Camera unavailable";
                             rawImpl->snapshot.lastError =
                                 "Camera read failed. Reconnecting automatically.";
                         }
                     }
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                    if (failures % 8 == 0) {
+                    if (failures == 10 || failures % 30 == 0) {
                         cameraPtr->close();
                         std::string ignoredError;
                         const int index = resolveCamera(options);
@@ -311,7 +316,14 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                 int activePort = udpPtr ? options.outputPort : 0;
                 SharedPoseOutput shared;
                 EyeCalibration eyes;
-                cv::Point2d gazeCenter{};
+                if (!eyes.restore(options.calibration)) rawImpl->eyeMode = 0;
+                EyeSample lastGaze;
+                double lastSeen = -1000;
+                bool autoCenter = true;
+                bool centerNextGaze = false;
+                Pose6D previous{};
+                double previousMs = -1000;
+                bool rejectedJump = false;
                 double centeredUntil = -1;
                 TrackingPipeline pipeline;
                 pipeline.setSettings(options.headSettings);
@@ -355,42 +367,93 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     }
 
                     const auto processStarted = Clock::now();
-                    const FaceDetection detection = detectorPtr->detect(frame);
+                    // Limit inference cost, but always sample the original eye pixels.
+                    cv::Mat input = frame;
+                    if (frame.cols > 960) {
+                        input.release();
+                        cv::resize(frame, input, {960, cvRound(frame.rows * 960.0 / frame.cols)});
+                    }
+                    auto detection = detectorPtr->detect(input);
+                    if (detection.found && input.cols != frame.cols) {
+                        const float sx = static_cast<float>(frame.cols) / input.cols;
+                        const float sy = static_cast<float>(frame.rows) / input.rows;
+                        detection.box.x *= sx; detection.box.width *= sx;
+                        detection.box.y *= sy; detection.box.height *= sy;
+                        for (auto& point : detection.landmarks) {
+                            point.x *= sx;
+                            point.y *= sy;
+                        }
+                    }
                     HeadPoseEstimate estimate;
                     if (detection.found) {
                         estimate = solver.solve(detection, frame.size());
                     }
 
+                    // Reject isolated PnP flips. A sustained change uses the recovery ramp.
+                    if (estimate.valid) {
+                        const auto& p = estimate.pose;
+                        const bool flip = std::abs(p.rollDeg) > 85 || std::abs(p.yawDeg) > 95;
+                        const bool jump = captureMs - previousMs < 100 &&
+                            (std::abs(p.yawDeg - previous.yawDeg) > 30 ||
+                             std::abs(p.pitchDeg - previous.pitchDeg) > 30 ||
+                             std::abs(p.rollDeg - previous.rollDeg) > 30 ||
+                             std::abs(p.zMm - previous.zMm) > 160);
+                        estimate.valid = !flip && !(jump && !rejectedJump);
+                        rejectedJump = !estimate.valid;
+                        if (estimate.valid) {
+                            previous = p;
+                            previousMs = captureMs;
+                        }
+                    }
                     Pose6D rawPose = estimate.pose;
                     rawPose.valid = estimate.valid;
                     const double nowMs = millisecondsSince(rawImpl->epoch);
                     const int command = rawImpl->eyeCommand.exchange(0);
                     if (command == 1) eyes.capture();
-                    if (command == 2) { eyes.reset(); gazeCenter = {}; }
+                    if (command == 2) { eyes.reset(); lastGaze.reset(); centerNextGaze = false; }
                     const auto sample = measureEyes(frame, detection);
+                    if (nowMs - lastSeen > 300) eyes.clearFilter();
                     auto gaze = eyes.update(sample);
+                    if (centerNextGaze && gaze) {
+                        eyes.center(*sample);
+                        gaze = cv::Point2d{};
+                        centerNextGaze = false;
+                    }
                     const int mode = rawImpl->eyeMode.load();
+                    if (autoCenter && estimate.valid) {
+                        pipeline.captureNeutral(estimate.pose);
+                        autoCenter = false;
+                    }
                     if ((mode == 1 ? gaze.has_value() : estimate.valid) &&
                         rawImpl->recenterRequested.exchange(false)) {
                         if (estimate.valid) pipeline.captureNeutral(estimate.pose);
-                        gazeCenter = mode && gaze ? *gaze : cv::Point2d{};
-                        centeredUntil = nowMs + 450;
+                        lastGaze.reset();
+                        centerNextGaze = mode == 2 && !gaze;
+                        if (gaze) {
+                            eyes.center(*sample);
+                            gaze = cv::Point2d{};
+                        }
+                        centeredUntil = nowMs + 120;
                         ++recenterApplications;
                     }
                     if (gaze) {
-                        gaze->x = std::clamp(gaze->x - gazeCenter.x, -1.0, 1.0);
-                        gaze->y = std::clamp(gaze->y - gazeCenter.y, -1.0, 1.0);
+                        lastSeen = nowMs;
+                        lastGaze = gaze;
+                    } else if (lastGaze && nowMs - lastSeen > 125) {
+                        *lastGaze *= 0.74;
+                        if (cv::norm(*lastGaze) < 0.005) *lastGaze = {};
                     }
                     auto pipelineResult = pipeline.process(rawPose, nowMs);
                     auto& output = pipelineResult.pose;
                     const bool centering = nowMs <= centeredUntil;
-                    output = composeOutput(output, mode, gaze, centering);
+                    output = composeOutput(output, mode, lastGaze, centering);
                     const int port = rawImpl->destination.load();
                     if (port != activePort) {
                         sentPackets = 0;
                         activePort = port;
                         everSentOutput = false;
                         shared.close();
+                        if (udpPtr && udpPtr->isOpen()) udpPtr->send({});
                         udpPtr.reset();
                         initialOutputStatus = "Off";
                         if (port == -1) {
@@ -406,7 +469,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                             }
                         }
                     }
-                    if (centering || (!rawImpl->paused.load() && (mode != 1 || gaze))) {
+                    if (centering || !rawImpl->paused.load()) {
                         if (output.valid) everSentOutput = true;
                         if (everSentOutput) {
                             const bool sent = port == -1 ? shared.send(output, frame.cols, frame.rows)
@@ -415,7 +478,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         }
                     }
 
-                    cv::Mat preview = frame.clone();
+                    cv::Mat preview = std::move(frame);
                     if (rawImpl->drawLandmarks.load()) {
                         drawTrackingOverlay(preview, detection);
                     }
@@ -469,7 +532,10 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     }
 
                     std::string outputStatus = initialOutputStatus;
-                    if (port == -1 && shared.clientId() == 13603) outputStatus = "ATS client detected";
+                    if (port == -1 && shared.clientId()) outputStatus = "Client profile seen: " + std::to_string(shared.clientId());
+                    if (mode == 1) status = gaze ? "Tracking eyes" : "Waiting for both eyes";
+                    if (mode == 2 && !gaze && estimate.valid) status = "Head only - waiting for eyes";
+                    if (rawImpl->paused.load()) status = "Output paused";
                     if (centering) status = "Centered";
                     if (udpPtr && udpPtr->isOpen() && !udpPtr->lastError().empty()) {
                         outputStatus += " (" + udpPtr->lastError() + ")";
@@ -481,6 +547,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         if (!rawImpl->captureHealthy.load()) continue;
                         snapshot.eyesVisible = sample.has_value();
                         snapshot.gaze = gaze;
+                        snapshot.calibration = eyes.targets();
                         snapshot.collectingEyes = eyes.collecting();
                         snapshot.eyeStep = eyes.step();
                         snapshot.sentPackets = sentPackets;
@@ -489,7 +556,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                         snapshot.running = rawImpl->running.load();
                         snapshot.cameraConnected = cameraHealthy;
                         snapshot.faceFound = detection.found;
-                        snapshot.tracking = pipelineResult.tracking;
+                        snapshot.tracking = mode == 1 ? gaze.has_value() : pipelineResult.tracking;
                         snapshot.everTracked = pipelineResult.everTracked;
                         snapshot.reacquiring = pipelineResult.reacquiring;
                         snapshot.headCalibrated = pipelineResult.headCalibrated;
@@ -516,6 +583,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
                     }
                 }
                 if (udpPtr) {
+                    if (everSentOutput) udpPtr->send({});
                     udpPtr->close();
                 }
             });

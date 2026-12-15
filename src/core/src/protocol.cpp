@@ -89,6 +89,8 @@ std::array<std::uint8_t, kFreeTrackSharedSize> serializeFreeTrackSharedMemory(
 bool SharedPoseOutput::open() {
     close();
 #ifdef _WIN32
+    mutex_ = CreateMutexW(nullptr, FALSE, L"FT_Mutext");
+    if (!mutex_) return false;
     mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
                                   kFreeTrackSharedSize, L"FT_SharedMem");
     if (!mapping_ || GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -111,6 +113,8 @@ int SharedPoseOutput::clientId() const {
 bool SharedPoseOutput::send(const Pose6D& pose, int width, int height) {
 #ifdef _WIN32
     if (!view_) return false;
+    const auto lock = WaitForSingleObject(mutex_, 8);
+    if (lock != WAIT_OBJECT_0 && lock != WAIT_ABANDONED) return false;
     // Match the signs of the existing UDP -> OpenTrack -> FT output route.
     Pose6D ft = pose;
     ft.pitchDeg = -ft.pitchDeg;
@@ -121,8 +125,9 @@ bool SharedPoseOutput::send(const Pose6D& pose, int width, int height) {
     std::memcpy(words + 1, bytes.data() + 4, 32);
     std::memcpy(words + 9, bytes.data() + 12, 24);
     const auto id = clientId();
-    if (id == 13603 || id == 0) InterlockedExchange(words + 26, id);
+    InterlockedExchange(words + 26, id);
     InterlockedExchange(words, static_cast<LONG>(++sequence_));
+    ReleaseMutex(mutex_);
     return true;
 #else
     (void)pose; (void)width; (void)height;
@@ -137,6 +142,8 @@ void SharedPoseOutput::close() {
         UnmapViewOfFile(view_);
     }
     if (mapping_) CloseHandle(mapping_);
+    if (mutex_) CloseHandle(mutex_);
+    mutex_ = nullptr;
 #endif
     mapping_ = view_ = nullptr;
     sequence_ = 0;

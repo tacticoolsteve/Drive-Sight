@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Drive-Sight 0.3.0 uses the following third-party components. No overall license
+Drive-Sight 0.3.1 uses the following third-party components. No overall license
 has yet been selected for Drive-Sight's own source code. This file records
 dependency licenses and obligations found during development; review it again
 before any binary distribution or release.
@@ -56,16 +56,18 @@ before any binary distribution or release.
 
 - OpenTrack UDP packet layout: opentrack wiki and `tracker-udp` source
   (https://github.com/opentrack/opentrack). Drive-Sight implements the small
-  documented wire format independently; no opentrack source or binaries are
-  included.
+  documented wire format independently.
 - FreeTrack 2.0 shared-memory layout: researched from opentrack's
   `freetrackclient/fttypes.h` / `proto-ft` protocol documentation. Drive-Sight
   implements the byte layout independently; no FreeTrack or opentrack binaries
   are included. The Windows writer uses the documented layout independently.
-- TrackIR NPClient: not included. NaturalPoint SDK and TrackIR software are
-  proprietary; Drive-Sight does not redistribute them.
+- NPClient64.dll is a standalone modified GPL-3.0 game client derived from
+  https://github.com/bohbotoly/ETS-HeadTracker and opentrack/linuxtrack.
+  Both distributions include corresponding source, build instructions,
+  modification details and the license in client/. No NaturalPoint SDK
+  or proprietary binary is included.
 
-## Planned or optional components (not included in 0.3.0)
+## Planned or optional components (not included in 0.3.1)
 
 - **ONNX Runtime** — MIT; candidate for non-OpenCV inference backends. Would
   require including its MIT license and binary notices.

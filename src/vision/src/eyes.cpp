@@ -12,7 +12,7 @@ EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face) {
     };
     const auto line = landmark(1) - landmark(0);
     const double span = cv::norm(line);
-    if (span < 60 || line.x < 0.85 * span) return {};
+    if (span < 44 || line.x < 0.85 * span) return {};
     const cv::Point2d horizontal = line / span;
     const cv::Point2d vertical(-horizontal.y, horizontal.x);
     cv::Point2d sum;
@@ -47,7 +47,9 @@ EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face) {
         if (mass < w * h * 0.35) return {};
         const auto offset = weighted / mass;
         if (y2 / mass - offset.y * offset.y < 0.003 * h * h) return {};
-        const cv::Point2d eye(offset.dot(horizontal) / span, offset.dot(vertical) / span);
+        // Preserve subpixel motion when the landmark crosses a pixel boundary.
+        const auto displacement = offset + cv::Point2d(roi.x + w/2, roi.y + h/2) - center;
+        const cv::Point2d eye(displacement.dot(horizontal) / span, displacement.dot(vertical) / span);
         if (i && cv::norm(sum - eye) > 0.065) return {};
         sum += eye;
     }
@@ -82,14 +84,29 @@ void EyeCalibration::capture() {
 
 void EyeCalibration::reset() { *this = {}; }
 
+bool EyeCalibration::restore(const EyeTargets& points) {
+    for (auto p : points)
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || cv::norm(p) > 0.3) return false;
+    const auto distinct = [](double a, double b) {
+        return a*b < 0 && std::min(std::abs(a), std::abs(b)) >= 0.003;
+    };
+    if (!distinct(points[1].x - points[0].x, points[2].x - points[0].x) ||
+        !distinct(points[3].y - points[0].y, points[4].y - points[0].y)) return false;
+    targets_ = points;
+    origin_ = points[0];
+    step_ = 5;
+    filtered_.reset();
+    collecting_ = rejected_ = false;
+    return true;
+}
+
 EyeSample EyeCalibration::update(EyeSample sample) {
     if (collecting_ && ++attempts_ > 90) {
         rejected_ = true;
         collecting_ = false;
     }
     if (!sample) {
-        count_ = 0;
-        filtered_.reset();
+        // A blink should not throw away an otherwise stable target.
         return {};
     }
     if (collecting_) {
@@ -114,28 +131,25 @@ EyeSample EyeCalibration::update(EyeSample sample) {
         }
         targets_[step_++] = {x, y};
         if (step_ < 5) return {};
-        // Center, left, right, top, bottom. Reject indistinguishable directions.
-        for (int i = 1; i <= 3; i += 2) {
-            const auto a = targets_[i] - targets_[0];
-            const auto b = targets_[i + 1] - targets_[0];
-            const double left = i == 1 ? a.x : a.y;
-            const double right = i == 1 ? b.x : b.y;
-            if (left * right >= 0 || std::min(std::abs(left), std::abs(right)) < 0.003) {
-                reset();
-                rejected_ = true;
-                return {};
-            }
+        if (!restore(targets_)) {
+            reset();
+            rejected_ = true;
+            return {};
         }
     }
     if (step_ != 5) return {};
-    const auto d = *sample - targets_[0];
+    const auto d = *sample - origin_;
     const auto axis = [](double v, double negative, double positive) {
         const double ratio = v * positive > 0 ? v / positive : -v / negative;
         return std::copysign(std::clamp((std::abs(ratio) - 0.12) / 0.88, 0.0, 1.0), ratio);
     };
     const cv::Point2d mapped(axis(d.x, targets_[1].x-targets_[0].x, targets_[2].x-targets_[0].x),
                              axis(d.y, targets_[4].y-targets_[0].y, targets_[3].y-targets_[0].y));
-    filtered_ = filtered_ ? *filtered_ * 0.85 + mapped * 0.15 : mapped;
+    const auto prior = filtered_.value_or(cv::Point2d{});
+    const auto delta = mapped - prior;
+    const double distance = cv::norm(delta);
+    const double gain = std::min(0.32, 0.10 + distance * 0.22);
+    filtered_ = prior + delta * std::min(gain, 0.18 / std::max(distance, 0.001));
     return filtered_;
 }
 

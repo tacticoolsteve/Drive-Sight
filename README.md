@@ -1,6 +1,6 @@
-# Drive-Sight 0.3.0
+# Drive-Sight 0.3.1
 
-**[Windows x64 release](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.3.0). Live camera and game compatibility remain unverified.** Drive-Sight
+**[Windows x64 prerelease](https://github.com/tacticoolsteve/Drive-Sight/releases/tag/v0.3.1). Live camera and game compatibility remain unverified.** Drive-Sight
 uses a webcam to estimate six-axis head movement. Experimental eye controls
 measure both eye regions and map five calibration targets to yaw and pitch.
 Video stays on the PC. The app does not record camera frames.
@@ -14,14 +14,14 @@ Python and a separate OpenCV installation are unnecessary.
 
 1. Compare the SHA-256 of the downloaded file with its line in
    `SHA256SUMS.txt`. In PowerShell run
-   `Get-FileHash .\Drive-Sight-0.3.0-*.exe, .\Drive-Sight-0.3.0-*.zip`
+   `Get-FileHash .\Drive-Sight-0.3.1-*.exe, .\Drive-Sight-0.3.1-*.zip`
    for the files you have. Stop if a hash differs.
-2. Run the unsigned per-user installer `Drive-Sight-0.3.0-Setup.exe`, or
-   extract **all** of `Drive-Sight-0.3.0-Windows-x64.zip` into a new folder.
+2. Run the unsigned per-user installer `Drive-Sight-0.3.1-Setup.exe`, or
+   extract **all** of `Drive-Sight-0.3.1-Windows-x64.zip` into a new folder.
    Open `DriveSight.exe`. Keep its DLLs, plugins, QML and assets together.
 3. Remove an installed copy through Windows Installed apps. For a portable
    copy, close the app and delete its extracted folder. Both editions share
-   per-user settings. Neutral and eye calibration last only for the session.
+   per-user settings. Eye calibration is local to the selected camera and resolution. Head neutral is captured each session.
 
 ## First session
 
@@ -38,8 +38,7 @@ Python and a separate OpenCV installation are unnecessary.
    your head still and press Space while looking at the center, left, right,
    top and bottom targets in sequence. Hold for 12 accepted frames per point.
    Retry unclear samples. Select Eyes or Head + Eyes only after calibration.
-   Reset returns to head output. Eyes-only stops sending on missing gaze.
-   Combined mode uses head output when gaze is unavailable.
+   Reset returns to head output. Gaze holds briefly through blinks and fades on sustained loss.
 5. On **Settings**, enable OpenTrack UDP only when needed. Select UDP input in
    a compatible receiver, matching the port (default 4242 on 127.0.0.1).
    The included diagnostic receiver can check packets without a game.
@@ -50,21 +49,23 @@ Python and a separate OpenCV installation are unnecessary.
 Use **Head**, **Eyes** or **Both** at the top of any page. If needed,
 Eyes and Both open calibration first. Look forward and press Recenter or
 your global binding. The app waits for a valid sample and sends neutral
-motion for 450 ms, even during pause. This resets tracking offsets only.
+motion for 120 ms, even during pause. This resets tracking offsets only.
 Seat position and any game-side camera overrides stay unchanged.
 
 Racing, Trucking and Flight are tuning presets. Select the game connection
 separately. The ATS guide is under Game Setup → Show guide.
 
-## American Truck Simulator
+## American Truck Simulator and Euro Truck Simulator 2
 
-**Direct shared memory (experimental, Windows).** Keep the compatible game
-client installed and registered. This route can use the game-side client
-installed by OpenTrack without running OpenTrack. Drive-Sight does not ship
-or register client DLLs. Close ATS and OpenTrack, choose Direct shared memory,
-start tracking and recenter, then start ATS. Check for ATS client detection
-and test movement. If the mapping is busy, close both apps and restart
-tracking. An attached client does not establish in-game compatibility.
+**Direct shared memory (experimental, Windows x64).** Close the game and
+OpenTrack. Choose Direct shared memory under Game Setup and start tracking.
+If a different client is registered, choose **Switch for this session** to
+use the included client temporarily. Recenter and launch the game with
+head tracking enabled. Check movement in cab. A profile number only means
+a client identified itself. Stop tracking to restore the previous path.
+After an interrupted session, reopen Drive-Sight before moving its folder.
+The included client handles unencrypted profiles only. Both games still
+need physical validation.
 
 **OpenTrack fallback.** Close ATS and OpenTrack. In Game Setup open Show
 guide and create the new UDP profile. Reopen OpenTrack and select
@@ -102,7 +103,7 @@ and retry at 720p / 30 FPS. If a driver remains busy, reconnect the webcam.
 
 ## Hotkeys and direction
 
-Open Hotkeys, select an unassigned action, press a key or combination,
+Open Settings → Global hotkeys, select an unassigned action, press a key or combination,
 or press Escape to cancel. Clear removes a shortcut. Windows may reserve
 some combinations. Pause stops outgoing motion packets and keeps capture,
 filters and calibration active. Switching off the last input pauses output.
@@ -110,10 +111,8 @@ Calibrate gaze before enabling it. Use the six inversion switches for head
 motion. Check old yaw and pitch overrides after updating and avoid a second
 inversion in OpenTrack. Preview mirroring affects the image only.
 
-## Installing 0.3.0
+## Installing 0.3.1
 
-From 0.2.2 use Check for updates. From older versions run Setup manually.
-The updater in 0.2.1 can lock its own download. Later checks show release
-notes and verify the named Setup executable before handing off to Windows.
-Local update diagnostics are in the application's Updates/update.log under
-Local AppData. Session-only calibration ends on stop or exit as before.
+Download this prerelease manually. The stable updater skips prereleases.
+Close the game and stop tracking before installing. Setup keeps settings
+in place. Recalibrate eyes once because older versions did not save targets.

@@ -1,6 +1,6 @@
 # Windows x64 release validation
 
-**Outstanding checks for 0.3.0.** Record the build hash, Windows version, camera model,
+**Outstanding checks for 0.3.1.** Record the build hash, Windows version, camera model,
 receiver version, game build, configuration and pass/fail evidence. Never
 attach recordings, calibration files or unique device identifiers.
 
@@ -9,7 +9,7 @@ attach recordings, calibration files or unique device identifiers.
 - On a clean Windows 10 or 11 x64 account without Qt, OpenCV or development
   tools, compare both files with SHA256SUMS.txt using Get-FileHash.
 - Extract the ZIP to a fresh folder. Start DriveSight.exe. Check the header says
-  0.3.0, the icon renders, all ten pages open, text fits at 100% and 150%
+  0.3.1, the icon renders, all eight pages open, text fits at 100% and 150%
   scaling, and no DLL or QML errors appear. Repeat with a normal Setup install
   and its Start menu shortcut. Confirm Installed apps lists the right version.
 - Close the installed copy and remove it through Installed apps. Verify the
@@ -53,7 +53,7 @@ attach recordings, calibration files or unique device identifiers.
   gaze. Repeat with glasses if used and at another lighting level.
 - Hold gaze steady and move only the head to assess drift. In Head + Eyes
   check that both inputs affect output, and missing gaze leaves head motion.
-  Reset and restart must clear calibration. Block release on unreliable gaze,
+  Restart must restore calibration. Reset must clear it. Block stable release on unreliable gaze,
   false motion during eye loss or unusable controls.
 
 ## 4. Validate the receiver, a real game and a long session
@@ -78,8 +78,8 @@ attach recordings, calibration files or unique device identifiers.
 
 Record results in DEVELOPMENT_STATUS.md. Rebuild and repeat relevant checks
 after fixes. Compare final hashes, review the diff and confirm the remote tag
-and release are absent. Push the validated source and annotated v0.3.0 tag
-without force. Publish Drive-Sight v0.3.0 using the reviewed notes and only
+and release are absent. Push the validated source and annotated v0.3.1 tag
+without force. Publish the Drive-Sight v0.3.1 prerelease using the reviewed notes and only
 the tested ZIP, Setup and SHA256SUMS.txt. Download both assets anonymously,
 check hashes and confirm the release page and download links work.
 
@@ -91,11 +91,17 @@ timeout within about 15 seconds and a responsive retry. Check offline update
 failure and retry. With a newer stable build verify the offered version,
 download, digest mismatch rejection, explicit install and resulting version.
 
-## 0.3.0 cockpit centering
+## 0.3.1 cockpit centering
 
 Test each header mode. With ATS and OpenTrack closed, select direct output,
 start capture and recenter before opening ATS. In cab, look forward and
 press the assigned shortcut. Verify the Centered indicator, zero axes, and
 return to default view. Repeat after pausing and with gaze calibrated.
+Repeat in ETS2. Check detection on a clean account without OpenTrack.
+Test cancellation and acceptance when another client is registered.
+Check restoration on stop, after an interrupted session, and when another
+application has changed the client path. Confirm the game has closed before
+updating. Under Settings test each shortcut with and without modifiers,
+conflicts, holding, clearing, restoration and delivery while driving.
 Check the fallback separately using Drive-Sight ATS 3.ini. Confirm the
 OpenTrack preview centers without a second shortcut. Do not run both senders.

@@ -16,6 +16,8 @@
 namespace drivesight::vision {
 
 struct EngineOptions {
+    EyeTargets calibration{};
+    int eyeMode = 0;
     int cameraIndex = 0;
     std::wstring cameraId;
     CameraFormat format;
@@ -48,6 +50,7 @@ struct EngineSnapshot {
     int cameraIndex = -1;
 
     EyeSample gaze;
+    EyeTargets calibration{};
     bool eyesVisible = false;
     int eyeStep = 0;
     int eyeProgress = 0;

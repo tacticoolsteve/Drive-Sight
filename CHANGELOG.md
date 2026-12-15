@@ -2,6 +2,16 @@
 
 All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
+## 0.3.1 stabilization prerelease
+
+- Save five-point eye calibration per camera and resolution. Smooth gaze
+  recovery, preserve brief blinks and recenter before gaze filtering.
+- Capture head neutral on startup, reject isolated pose jumps and reduce
+  high-resolution detection work. Keep full-resolution eye samples.
+- Include an experimental Windows x64 game client for direct output.
+  It reports zero motion as an active frame. OpenTrack UDP remains optional.
+- Move global hotkeys and six inversion controls into Settings.
+
 ## [0.3.0]
 
 - Center head and eye output together and hold neutral briefly.

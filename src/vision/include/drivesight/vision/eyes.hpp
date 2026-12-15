@@ -15,9 +15,14 @@ EyeSample measureEyes(const cv::Mat& frame, const FaceDetection& face);
 // sources and overrides even a temporarily missing eye sample.
 Pose6D composeOutput(Pose6D head, int mode, EyeSample gaze, bool centering);
 
+using EyeTargets = std::array<cv::Point2d, 5>;
 class EyeCalibration {
 public:
     void capture();
+    bool restore(const EyeTargets& targets);
+    const EyeTargets& targets() const { return targets_; }
+    void clearFilter() { filtered_ = cv::Point2d{}; }
+    void center(cv::Point2d measurement) { origin_ = measurement; filtered_ = cv::Point2d{}; }
     void reset();
     EyeSample update(EyeSample sample);
     int progress() const { return collecting_ ? count_ : 0; }
@@ -32,6 +37,7 @@ private:
     int attempts_ = 0;
     bool collecting_ = false;
     bool rejected_ = false;
+    cv::Point2d origin_{};
     EyeSample filtered_;
 };
 

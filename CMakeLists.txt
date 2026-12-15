@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(DriveSight VERSION 0.3.0 LANGUAGES CXX)
+project(DriveSight VERSION 0.3.1 LANGUAGES CXX)
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    enable_language(C)
+    add_library(NPClient64 SHARED client/NPClient.c)
+    set_target_properties(NPClient64 PROPERTIES C_STANDARD 11 PREFIX "" MSVC_RUNTIME_LIBRARY MultiThreaded)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -154,6 +159,12 @@ drivesight_enable_warnings(drive_sight_udp_receiver)
 # Tests
 # ---------------------------------------------------------------------------
 if(DRIVESIGHT_BUILD_TESTS)
+    if(TARGET NPClient64)
+        add_executable(client_tests tests/client_tests.cpp)
+        target_link_libraries(client_tests PRIVATE drivesight_core)
+        add_dependencies(client_tests NPClient64)
+        add_test(NAME client_tests COMMAND client_tests)
+    endif()
     add_executable(drive_sight_core_tests tests/core_tests.cpp)
     target_link_libraries(drive_sight_core_tests PRIVATE drivesight_core)
     drivesight_enable_warnings(drive_sight_core_tests)

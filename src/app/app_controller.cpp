@@ -1,6 +1,7 @@
 #include "app_controller.hpp"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <array>
 #include <thread>
@@ -64,6 +65,8 @@ QString formatNumber(double value, int precision = 2) {
 AppController::AppController(QObject* parent) : QObject(parent) {
     engine_ = std::make_shared<drivesight::vision::TrackingEngine>();
     loadSettings();
+    // Recover an interrupted temporary registration only if no other session owns it.
+    if (QSettings().contains("client/backup")) syncClient();
     refreshCamerasInternal();
 
     pollTimer_.setInterval(33);
@@ -71,7 +74,96 @@ AppController::AppController(QObject* parent) : QObject(parent) {
     pollTimer_.start();
 }
 
+void AppController::useSessionClient() {
+    if (clientConflict_) syncClient(true);
+}
+
+void AppController::syncClient(bool consent) {
+#ifdef _WIN32
+    const bool wanted = tracking_ && outputMode_ == "Direct shared memory";
+    const QString folder = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + "/");
+    QSettings settings;
+    if (!wanted && !clientLease_ && !settings.contains("client/backup")) {
+        clientConflict_ = false;
+        clientStatus_ = "Start tracking before launching the game";
+        return;
+    }
+    QSettings registry(QStringLiteral("HKEY_CURRENT_USER\\Software\\NaturalPoint\\NATURALPOINT\\NPClient Location"),
+                       QSettings::NativeFormat);
+    registry.setFallbacksEnabled(false);
+    const auto previous = registry.value("Path").toString();
+    const auto report = [&](const QString& message, bool conflict = false) {
+        clientStatus_ = message;
+        clientConflict_ = conflict;
+        emit stateChanged();
+    };
+    if (!wanted) {
+        const auto installed = settings.value("client/sessionPath").toString();
+        if (!clientLease_) {
+            auto recovery = CreateMutexW(nullptr, FALSE, L"Local\\DriveSight.ClientRegistration");
+            if (!recovery || GetLastError() == ERROR_ALREADY_EXISTS) {
+                if (recovery) CloseHandle(recovery);
+                return;
+            }
+            clientLease_ = recovery;
+            priorClient_ = settings.value("client/backup").toString();
+        }
+        if (clientLease_) {
+            if (!installed.isEmpty() && previous == installed) {
+                if (priorClient_.isEmpty()) registry.remove("Path");
+                else registry.setValue("Path", priorClient_);
+                registry.sync();
+            }
+            if (registry.status() == QSettings::NoError) settings.remove("client");
+            CloseHandle(clientLease_);
+            clientLease_ = nullptr;
+        }
+        report(registry.status() == QSettings::NoError ? "Start tracking before launching the game"
+                                                      : "Check Windows game client registration");
+        return;
+    }
+    if (clientLease_) return;
+    if (!QFile::exists(folder + "NPClient64.dll")) {
+        report("NPClient64.dll missing. Reinstall Drive-Sight.");
+        return;
+    }
+    if (!previous.isEmpty() && previous != folder && (!consent || priorClient_ != previous)) {
+        priorClient_ = previous;
+        report("Another client is registered", true);
+        return;
+    }
+    auto lease = CreateMutexW(nullptr, FALSE, L"Local\\DriveSight.ClientRegistration");
+    if (!lease || GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (lease) CloseHandle(lease);
+        report("Cannot reserve game client. Close other Drive-Sight sessions.");
+        return;
+    }
+    priorClient_ = previous;
+    settings.setValue("client/backup", previous);
+    settings.setValue("client/sessionPath", folder);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        CloseHandle(lease);
+        report("Cannot save the previous game client. Check settings permissions.");
+        return;
+    }
+    registry.setValue("Path", folder);
+    registry.sync();
+    if (registry.status() != QSettings::NoError || registry.value("Path").toString() != folder) {
+        CloseHandle(lease);
+        report("Windows denied game client registration");
+        return;
+    }
+    clientLease_ = lease;
+    report("Client registered for this session");
+#else
+    Q_UNUSED(consent)
+#endif
+}
+
 AppController::~AppController() {
+    tracking_ = false;
+    syncClient();
     pollTimer_.stop();
     if (transition_.valid()) {
         abandoned_->store(true);
@@ -329,6 +421,7 @@ void AppController::setOutputMode(const QString& mode) {
         return;
     }
     outputMode_ = mode;
+    syncClient();
     QSettings().setValue(QStringLiteral("output/mode"), outputMode_);
     emit settingsChanged();
     const auto options = buildEngineOptions();
@@ -491,6 +584,14 @@ drivesight::vision::EngineOptions AppController::buildEngineOptions() const {
     options.cameraIndex = cameraIndex();
     if (hasCamera()) options.cameraId = cameraDevices_[cameraSelection_].deviceId;
     options.format = requestedFormat();
+    if (!calibrationKey_.isEmpty()) {
+        const auto points = QSettings().value(calibrationKey_).toList();
+        if (points.size() == 10) {
+            for (int i = 0; i < 5; ++i)
+                options.calibration[i] = {points[2*i].toDouble(), points[2*i+1].toDouble()};
+            options.eyeMode = std::clamp(QSettings().value("tracking/mode").toInt(), 0, 2);
+        }
+    }
     options.modelPath = resolveModelPath().toStdString();
     options.horizontalFovDeg = 60.0;
     options.faceScoreThreshold = 0.6f;
@@ -523,7 +624,12 @@ void AppController::startTracking() {
     lastSnapshotSequence_ = 0;
     resetLiveReadings();
 
+    const auto device = QString::fromStdWString(cameraDevices_[cameraSelection_].deviceId);
+    calibrationKey_ = device.isEmpty() ? QString{} : QString("eyes/%1/%2")
+        .arg(QString::fromLatin1(QCryptographicHash::hash(device.toUtf8(), QCryptographicHash::Sha256).toHex()))
+        .arg(resolutionIndex_);
     tracking_ = true;
+    syncClient();
     startupClock_.start();
     synchronizeEngine();
     status_ = QStringLiteral("Starting camera");
@@ -600,6 +706,7 @@ void AppController::changeEyeMode(int mode) {
         emit stateChanged();
     }
     eyeMode_ = mode;
+    QSettings().setValue("tracking/mode", mode);
     engine_->setEyeMode(mode);
     emit settingsChanged();
 }
@@ -609,6 +716,7 @@ void AppController::captureEyes() {
 }
 
 void AppController::resetEyes() {
+    if (!calibrationKey_.isEmpty()) QSettings().remove(calibrationKey_);
     engine_->resetEyes();
     changeEyeMode(0);
 }
@@ -618,6 +726,7 @@ void AppController::stopTracking() {
         return;
     }
     tracking_ = false;
+    syncClient();
     startupClock_.invalidate();
     if (transition_.valid()) abandoned_->store(true);
     synchronizeEngine();
@@ -646,6 +755,7 @@ void AppController::resetLiveReadings() {
     paused_ = false;
     disabledMode_ = -1;
     eyeStep_ = eyeMode_ = 0;
+    emit settingsChanged();
     collectingEyes_ = eyesVisible_ = eyeRejected_ = false;
     eyeProgress_ = 0;
     sentPackets_ = 0;
@@ -716,6 +826,7 @@ void AppController::pollEngine() {
             synchronizeEngine();
         }
         tracking_ = false;
+        syncClient();
         startupClock_.invalidate();
         resetLiveReadings();
         status_ = "Camera timed out";
@@ -733,6 +844,7 @@ void AppController::pollEngine() {
         }
         if (!error.isEmpty()) {
             tracking_ = false;
+            syncClient();
             status_ = "Could not initialize tracking";
             lastError_ = error;
             emit stateChanged();
@@ -781,6 +893,16 @@ void AppController::pollEngine() {
     }
 
     eyesVisible_ = snapshot.eyesVisible;
+    if (snapshot.eyeStep == 5 && eyeStep_ != 5) {
+        if (!calibrationKey_.isEmpty()) {
+            QVariantList points;
+            for (auto p : snapshot.calibration) points << p.x << p.y;
+            QSettings().setValue(calibrationKey_, points);
+        }
+        eyeMode_ = std::clamp(QSettings().value("tracking/mode").toInt(), 0, 2);
+        engine_->setEyeMode(eyeMode_);
+        emit settingsChanged();
+    }
     eyeStep_ = snapshot.eyeStep;
     collectingEyes_ = snapshot.collectingEyes;
     eyeRejected_ = snapshot.eyeRejected;
