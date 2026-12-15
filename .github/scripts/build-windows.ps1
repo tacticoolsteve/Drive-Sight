@@ -1,165 +1,282 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "Drive-Sight Windows build starting in $PWD"
-
-# --- Qt ---------------------------------------------------------------------
-$qtRoot = $env:QT_ROOT_DIR
-if (-not $qtRoot) { $qtRoot = $env:QT_ACTION_ROOT }
-if (-not $qtRoot -or -not (Test-Path (Join-Path $qtRoot "bin\windeployqt.exe"))) {
-    $hit = Get-ChildItem "$env:USERPROFILE\Qt" -Recurse -Depth 4 -Filter "windeployqt.exe" -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($hit) { $qtRoot = $hit.Directory.Parent.FullName }
-}
-if (-not $qtRoot -or -not (Test-Path (Join-Path $qtRoot "bin\windeployqt.exe"))) {
-    throw "Qt root with windeployqt.exe was not found"
-}
-$qtRootCmake = $qtRoot.Replace("\", "/")
-Write-Host "Qt root: $qtRoot"
-
-# --- OpenCV 4.12.0 official Windows package ---------------------------------
-$download = Join-Path $env:RUNNER_TEMP "opencv-4.12.0-windows.exe"
-Invoke-WebRequest -Uri "https://github.com/opencv/opencv/releases/download/4.12.0/opencv-4.12.0-windows.exe" -OutFile $download
-Write-Host "OpenCV archive bytes: $((Get-Item $download).Length)"
-$sevenZip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
-if (-not $sevenZip) {
-    $sevenZip = (Get-ChildItem "${env:ProgramFiles}\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe" -ErrorAction SilentlyContinue |
-        Select-Object -First 1).FullName
-}
-if (-not $sevenZip) { throw "7z.exe was not found" }
-$opencvExtract = Join-Path $env:RUNNER_TEMP "opencv"
-if (Test-Path $opencvExtract) { Remove-Item -Recurse -Force $opencvExtract }
-New-Item -ItemType Directory -Force -Path $opencvExtract | Out-Null
-& $sevenZip x -y "-o$opencvExtract" $download | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "OpenCV extraction failed with exit code $LASTEXITCODE" }
-$opencvCfg = Get-ChildItem $opencvExtract -Recurse -Filter "OpenCVConfig.cmake" | Select-Object -First 1
-if (-not $opencvCfg) { throw "OpenCVConfig.cmake was not found after extraction" }
-$opencvDir = $opencvCfg.Directory.FullName
-$opencvDirCmake = $opencvDir.Replace("\", "/")
-Write-Host "OpenCV_DIR: $opencvDir"
-
-# --- Configure and build -----------------------------------------------------
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-    -DCMAKE_BUILD_TYPE=Release `
-    "-DCMAKE_PREFIX_PATH=$qtRootCmake" `
-    "-DOpenCV_DIR=$opencvDirCmake" `
-    -DDRIVESIGHT_BUILD_APPS=ON -DDRIVESIGHT_BUILD_TESTS=ON
-if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE" }
-
-cmake --build build --config Release --parallel 2
-if ($LASTEXITCODE -ne 0) { throw "CMake build failed with exit code $LASTEXITCODE" }
-
-$opencvWorld = Get-ChildItem "$opencvDir\x64\*\bin\opencv_world*.dll" | Select-Object -First 1
-if (-not $opencvWorld) { throw "OpenCV runtime DLL directory was not found" }
-$opencvBin = $opencvWorld.DirectoryName
-Get-ChildItem "$opencvBin\opencv*.dll" | Copy-Item -Destination "build\Release" -Force
-Write-Host "Build outputs:"
-Get-ChildItem "build\Release" | Select-Object Name, Length | Format-Table -AutoSize
-
-# --- Tests -------------------------------------------------------------------
-ctest --test-dir build -C Release --output-on-failure
-if ($LASTEXITCODE -ne 0) { throw "CTest failed with exit code $LASTEXITCODE" }
-
-# --- Stage portable package --------------------------------------------------
-$dist = Join-Path $PWD "dist\DriveSight-0.1.0-win64"
-$release = Join-Path $PWD "release"
-if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
-New-Item -ItemType Directory -Force -Path $dist | Out-Null
-New-Item -ItemType Directory -Force -Path $release | Out-Null
-
-Copy-Item "build\Release\DriveSight.exe" $dist
-Copy-Item "build\Release\drive_sight_udp_receiver.exe" $dist
-Get-ChildItem "$opencvBin\opencv*.dll" | Copy-Item -Destination $dist -Force
-
-& "$qtRoot\bin\windeployqt.exe" --release --qmldir "$PWD\src\app\qml" --no-translations "$dist\DriveSight.exe"
-if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
-
-# Bundle the MSVC C++ runtime so the portable ZIP works without a redistributable install.
-$crt = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Directory `
-    -Filter "Microsoft.VC143.CRT" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match "\\x64\\" } | Sort-Object FullName -Descending | Select-Object -First 1
-if (-not $crt) { throw "MSVC x64 runtime redistributable directory was not found" }
-Copy-Item (Join-Path $crt.FullName "*.dll") $dist -Force
-Write-Host "MSVC runtime from: $($crt.FullName)"
-
-New-Item -ItemType Directory -Force -Path "$dist\assets" | Out-Null
-Copy-Item -Recurse "assets\models" "$dist\assets\models"
-Copy-Item -Recurse "assets\licenses" "$dist\assets\licenses"
-Copy-Item README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md $dist
-$offscreen = Join-Path $qtRoot "plugins\platforms\qoffscreen.dll"
-if (Test-Path $offscreen) {
-    New-Item -ItemType Directory -Force -Path "$dist\platforms" | Out-Null
-    Copy-Item $offscreen "$dist\platforms" -Force
+function Stop-Build([string]$Message) {
+    $flat = ($Message -replace "`r?`n", " | ")
+    if ($flat.Length -gt 1800) { $flat = $flat.Substring(0, 1800) }
+    Write-Host "::error title=Drive-Sight Windows build::$flat"
+    exit 1
 }
 
-# Smoke-test the staged portable build before packaging.
-$env:QT_QPA_PLATFORM = "offscreen"
-$env:QT_QUICK_BACKEND = "software"
-$env:DRIVESIGHT_SMOKE_SCREENSHOT = Join-Path $release "DriveSight-0.1.0-screenshot.png"
-$p = Start-Process -FilePath "$dist\DriveSight.exe" -ArgumentList "--smoke-test" -PassThru -Wait
-if ($p.ExitCode -ne 0) { throw "Staged DriveSight.exe smoke test failed with exit code $($p.ExitCode)" }
-if (-not (Test-Path $env:DRIVESIGHT_SMOKE_SCREENSHOT)) { throw "Smoke test screenshot was not created" }
-Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND, Env:DRIVESIGHT_SMOKE_SCREENSHOT
+function Invoke-Checked {
+    param(
+        [string]$Label,
+        [string]$Exe,
+        [string[]]$Arguments
+    )
+    $lines = @()
+    & $Exe @Arguments 2>&1 | ForEach-Object {
+        $line = "$_"
+        Write-Host $line
+        $lines += $line
+    }
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        $tail = ($lines | Select-Object -Last 25) -join " | "
+        Stop-Build "$Label failed with exit code $code. Last output: $tail"
+    }
+}
 
-& "$dist\drive_sight_udp_receiver.exe" --help | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "UDP receiver help failed with exit code $LASTEXITCODE" }
-Write-Host "Portable package staged:"
-Get-ChildItem $dist | Select-Object Name | Format-Table -AutoSize
-
-# --- Portable ZIP and ZIP verification ---------------------------------------
-$zip = Join-Path $release "DriveSight-0.1.0-win64.zip"
-if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $dist -DestinationPath $zip -Force
-$check = Join-Path $env:RUNNER_TEMP "zipcheck"
-if (Test-Path $check) { Remove-Item -Recurse -Force $check }
-Expand-Archive -Path $zip -DestinationPath $check -Force
-$zipExe = Join-Path $check "DriveSight-0.1.0-win64\DriveSight.exe"
-if (-not (Test-Path $zipExe)) { throw "DriveSight.exe missing after ZIP extraction" }
-$env:QT_QPA_PLATFORM = "offscreen"
-$env:QT_QUICK_BACKEND = "software"
-$p = Start-Process -FilePath $zipExe -ArgumentList "--smoke-test" -PassThru -Wait
-if ($p.ExitCode -ne 0) { throw "ZIP smoke test failed with exit code $($p.ExitCode)" }
-Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND
-Write-Host "ZIP size: $((Get-Item $zip).Length) bytes"
-
-# --- Inno Setup installer ----------------------------------------------------
-choco install innosetup -y --no-progress
-if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "Chocolatey Inno Setup install failed with exit code $LASTEXITCODE" }
-$iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "${env:ProgramFiles}\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
-    Select-Object -First 1).FullName
-if (-not $iscc) { throw "ISCC.exe was not found after installing Inno Setup" }
-& $iscc "packaging\windows\Drive-Sight.iss"
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed with exit code $LASTEXITCODE" }
-$setup = Join-Path $release "DriveSight-0.1.0-Setup.exe"
-if (-not (Test-Path $setup)) { throw "Setup.exe was not produced" }
-Write-Host "Setup size: $((Get-Item $setup).Length) bytes"
-
-# --- Verify installer: silent install, launch, uninstall ---------------------
-$install = Join-Path $env:RUNNER_TEMP "ds-install"
-if (Test-Path $install) { Remove-Item -Recurse -Force $install }
-$p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$install" -PassThru -Wait
-if ($p.ExitCode -ne 0) { throw "Installer exited with code $($p.ExitCode)" }
-$installedExe = Join-Path $install "DriveSight.exe"
-if (-not (Test-Path $installedExe)) { throw "Installed DriveSight.exe was not found" }
-if (-not (Test-Path (Join-Path $install "unins000.exe"))) { throw "Installed uninstaller was not found" }
-$env:QT_QPA_PLATFORM = "offscreen"
-$env:QT_QUICK_BACKEND = "software"
-$p = Start-Process -FilePath $installedExe -ArgumentList "--smoke-test" -PassThru -Wait
-if ($p.ExitCode -ne 0) { throw "Installed DriveSight.exe smoke test failed with exit code $($p.ExitCode)" }
-Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND
-$u = Start-Process -FilePath (Join-Path $install "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
-if ($u.ExitCode -ne 0) { throw "Uninstaller exited with code $($u.ExitCode)" }
-if (Test-Path $installedExe) { throw "DriveSight.exe remained after uninstall" }
-Write-Host "Installer install, launch, and uninstall checks passed"
-
-# --- Checksums ---------------------------------------------------------------
-Push-Location $release
 try {
-    Get-FileHash "DriveSight-0.1.0-win64.zip", "DriveSight-0.1.0-Setup.exe" -Algorithm SHA256 |
-        ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-        Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
-} finally {
-    Pop-Location
+    Write-Host "Drive-Sight Windows build starting in $PWD"
+
+    # --- Qt -----------------------------------------------------------------
+    $qtRoot = $env:QT_ROOT_DIR
+    if (-not $qtRoot) { $qtRoot = $env:QT_ACTION_ROOT }
+    if (-not $qtRoot -or -not (Test-Path (Join-Path $qtRoot "bin\windeployqt.exe"))) {
+        $hit = Get-ChildItem "$env:USERPROFILE\Qt" -Recurse -Depth 4 -Filter "windeployqt.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($hit) { $qtRoot = $hit.Directory.Parent.FullName }
+    }
+    if (-not $qtRoot -or -not (Test-Path (Join-Path $qtRoot "bin\windeployqt.exe"))) {
+        Stop-Build "Qt root with windeployqt.exe was not found (QT_ROOT_DIR='$env:QT_ROOT_DIR', QT_ACTION_ROOT='$env:QT_ACTION_ROOT')"
+    }
+    $qtRootCmake = $qtRoot.Replace("\", "/")
+    Write-Host "Qt root: $qtRoot"
+
+    # --- Visual Studio developer environment and Ninja -----------------------
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { Stop-Build "vswhere.exe was not found at $vswhere" }
+    $vsInstall = (& $vswhere -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) -join ""
+    if (-not $vsInstall) {
+        $vsInstall = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) -join ""
+    }
+    $vsInstall = $vsInstall.Trim()
+    if (-not $vsInstall) { Stop-Build "No Visual Studio C++ toolchain installation was found by vswhere" }
+    Write-Host "Visual Studio: $vsInstall"
+    $devCmd = Join-Path $vsInstall "Common7\Tools\VsDevCmd.bat"
+    if (-not (Test-Path $devCmd)) { Stop-Build "VsDevCmd.bat was not found at $devCmd" }
+    $envDump = @(& cmd.exe /s /c "`"$devCmd`" -arch=x64 -host_arch=x64 >nul && set")
+    if ($LASTEXITCODE -ne 0) { Stop-Build "VsDevCmd.bat failed with exit code $LASTEXITCODE" }
+    foreach ($line in $envDump) {
+        $idx = $line.IndexOf("=")
+        if ($idx -gt 0) {
+            [Environment]::SetEnvironmentVariable($line.Substring(0, $idx), $line.Substring($idx + 1), "Process")
+        }
+    }
+    $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
+    if (-not $cl) { Stop-Build "cl.exe was not found after loading VsDevCmd.bat" }
+    Write-Host "MSVC compiler: $($cl.Source)"
+
+    $ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source
+    if (-not $ninja) {
+        foreach ($candidate in @("C:\ProgramData\chocolatey\bin\ninja.exe", "$env:ProgramFiles\Ninja\ninja.exe")) {
+            if (Test-Path $candidate) { $ninja = $candidate; break }
+        }
+    }
+    if (-not $ninja) {
+        Write-Host "Installing Ninja..."
+        choco install ninja -y --no-progress
+        foreach ($candidate in @("C:\ProgramData\chocolatey\bin\ninja.exe", "$env:ProgramFiles\Ninja\ninja.exe")) {
+            if (Test-Path $candidate) { $ninja = $candidate; break }
+        }
+        if (-not $ninja) { $ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source }
+    }
+    if (-not $ninja) { Stop-Build "ninja.exe was not found" }
+    $ninjaCmake = $ninja.Replace("\", "/")
+    Write-Host "Ninja: $ninja"
+
+    # --- OpenCV 4.12.0 official Windows package ------------------------------
+    $download = Join-Path $env:RUNNER_TEMP "opencv-4.12.0-windows.exe"
+    Invoke-Checked -Label "OpenCV download" -Exe "curl.exe" -Arguments @(
+        "-L", "--fail", "--retry", "3", "--retry-delay", "2",
+        "-o", $download, "https://github.com/opencv/opencv/releases/download/4.12.0/opencv-4.12.0-windows.exe"
+    )
+    Write-Host "OpenCV archive bytes: $((Get-Item $download).Length)"
+
+    $sevenZip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
+    if (-not $sevenZip) {
+        foreach ($candidate in @("${env:ProgramFiles}\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe")) {
+            if (Test-Path $candidate) { $sevenZip = $candidate; break }
+        }
+    }
+    if (-not $sevenZip) {
+        Write-Host "Installing 7-Zip..."
+        choco install 7zip.install -y --no-progress
+        foreach ($candidate in @("${env:ProgramFiles}\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe")) {
+            if (Test-Path $candidate) { $sevenZip = $candidate; break }
+        }
+    }
+    if (-not $sevenZip) { Stop-Build "7z.exe was not found" }
+
+    $opencvExtract = Join-Path $env:RUNNER_TEMP "opencv"
+    if (Test-Path $opencvExtract) { Remove-Item -Recurse -Force $opencvExtract }
+    New-Item -ItemType Directory -Force -Path $opencvExtract | Out-Null
+    $extractLog = Join-Path $env:RUNNER_TEMP "opencv-extract.log"
+    & $sevenZip x -y "-o$opencvExtract" $download > $extractLog 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $tail = (Get-Content $extractLog -Tail 15 -ErrorAction SilentlyContinue) -join " | "
+        Stop-Build "OpenCV extraction failed with exit code $LASTEXITCODE. $tail"
+    }
+    $opencvCfg = Get-ChildItem $opencvExtract -Recurse -Filter "OpenCVConfig.cmake" | Select-Object -First 1
+    if (-not $opencvCfg) {
+        $top = (Get-ChildItem $opencvExtract -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 20 -ExpandProperty FullName) -join " | "
+        Stop-Build "OpenCVConfig.cmake was not found after extraction. Files: $top"
+    }
+    $opencvDir = $opencvCfg.Directory.FullName
+    $opencvDirCmake = $opencvDir.Replace("\", "/")
+    Write-Host "OpenCV_DIR: $opencvDir"
+
+    # --- Configure and build -------------------------------------------------
+    if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+    Invoke-Checked -Label "CMake configure" -Exe "cmake" -Arguments @(
+        "-S", ".", "-B", "build", "-G", "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_PREFIX_PATH=$qtRootCmake",
+        "-DOpenCV_DIR=$opencvDirCmake",
+        "-DCMAKE_MAKE_PROGRAM=$ninjaCmake",
+        "-DDRIVESIGHT_BUILD_APPS=ON",
+        "-DDRIVESIGHT_BUILD_TESTS=ON"
+    )
+    Invoke-Checked -Label "CMake build" -Exe "cmake" -Arguments @("--build", "build", "--parallel", "2")
+
+    $opencvWorld = Get-ChildItem "$opencvDir\x64\*\bin\opencv_world*.dll" | Select-Object -First 1
+    if (-not $opencvWorld) { Stop-Build "OpenCV runtime DLL directory was not found under $opencvDir" }
+    $opencvBin = $opencvWorld.DirectoryName
+    Get-ChildItem "$opencvBin\opencv*.dll" | Copy-Item -Destination "build" -Force
+    Write-Host "Build outputs:"
+    Get-ChildItem "build" -File | Select-Object Name, Length | Format-Table -AutoSize
+
+    # --- Tests ---------------------------------------------------------------
+    Invoke-Checked -Label "CTest" -Exe "ctest" -Arguments @("--test-dir", "build", "--output-on-failure")
+
+    # --- Stage portable package ----------------------------------------------
+    $dist = Join-Path $PWD "dist\DriveSight-0.1.0-win64"
+    $release = Join-Path $PWD "release"
+    if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
+    New-Item -ItemType Directory -Force -Path $dist | Out-Null
+    New-Item -ItemType Directory -Force -Path $release | Out-Null
+
+    Copy-Item "build\DriveSight.exe" $dist
+    Copy-Item "build\drive_sight_udp_receiver.exe" $dist
+    Get-ChildItem "$opencvBin\opencv*.dll" | Copy-Item -Destination $dist -Force
+
+    Invoke-Checked -Label "windeployqt" -Exe "$qtRoot\bin\windeployqt.exe" -Arguments @(
+        "--release", "--qmldir", "$PWD\src\app\qml", "--no-translations", "$dist\DriveSight.exe"
+    )
+
+    # Bundle the MSVC C++ runtime so the portable ZIP works without a redistributable install.
+    $redistRoot = Join-Path $vsInstall "VC\Redist\MSVC"
+    $crt = Get-ChildItem $redistRoot -Recurse -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "Microsoft.VC*.CRT" -and $_.FullName -match "\\x64\\" } |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if ($crt) {
+        Copy-Item (Join-Path $crt.FullName "*.dll") $dist -Force
+        Write-Host "MSVC runtime from: $($crt.FullName)"
+    } else {
+        Write-Host "MSVC redistributable folder not found; copying CRT DLLs from System32"
+        foreach ($name in @("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll",
+                            "msvcp140_codecvt_ids.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+                            "concrt140.dll")) {
+            $src = Join-Path $env:SystemRoot "System32\$name"
+            if (Test-Path $src) { Copy-Item $src $dist -Force }
+        }
+    }
+    foreach ($required in @("DriveSight.exe", "Qt6Core.dll", "Qt6Quick.dll", "opencv_world4120.dll", "vcruntime140.dll")) {
+        if (-not (Get-ChildItem $dist -Filter $required -ErrorAction SilentlyContinue)) {
+            $have = (Get-ChildItem $dist -File | Select-Object -ExpandProperty Name) -join ", "
+            Stop-Build "Staged package is missing $required. Staged files: $have"
+        }
+    }
+
+    New-Item -ItemType Directory -Force -Path "$dist\assets" | Out-Null
+    Copy-Item -Recurse "assets\models" "$dist\assets\models"
+    Copy-Item -Recurse "assets\licenses" "$dist\assets\licenses"
+    Copy-Item README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md $dist
+    $offscreen = Join-Path $qtRoot "plugins\platforms\qoffscreen.dll"
+    if (Test-Path $offscreen) {
+        New-Item -ItemType Directory -Force -Path "$dist\platforms" | Out-Null
+        Copy-Item $offscreen "$dist\platforms" -Force
+    }
+
+    # Hide the build-tree model so the smoke tests prove the packaged assets resolve.
+    if (Test-Path "build\assets") { Rename-Item "build\assets" "assets-unused" }
+
+    # Smoke-test the staged portable build before packaging.
+    $env:QT_QPA_PLATFORM = "offscreen"
+    $env:QT_QUICK_BACKEND = "software"
+    $env:DRIVESIGHT_SMOKE_SCREENSHOT = Join-Path $release "DriveSight-0.1.0-screenshot.png"
+    $p = Start-Process -FilePath "$dist\DriveSight.exe" -ArgumentList "--smoke-test" -WorkingDirectory $dist -PassThru -Wait
+    if ($p.ExitCode -ne 0) { Stop-Build "Staged DriveSight.exe smoke test failed with exit code $($p.ExitCode)" }
+    if (-not (Test-Path $env:DRIVESIGHT_SMOKE_SCREENSHOT)) { Stop-Build "Smoke test screenshot was not created" }
+    Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND, Env:DRIVESIGHT_SMOKE_SCREENSHOT
+
+    Invoke-Checked -Label "UDP receiver help" -Exe "$dist\drive_sight_udp_receiver.exe" -Arguments @("--help")
+    Write-Host "Portable package staged:"
+    Get-ChildItem $dist | Select-Object Name | Format-Table -AutoSize
+
+    # --- Portable ZIP and ZIP verification -----------------------------------
+    $zip = Join-Path $release "DriveSight-0.1.0-win64.zip"
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    Compress-Archive -Path $dist -DestinationPath $zip -Force
+    $check = Join-Path $env:RUNNER_TEMP "zipcheck"
+    if (Test-Path $check) { Remove-Item -Recurse -Force $check }
+    Expand-Archive -Path $zip -DestinationPath $check -Force
+    $zipExe = Join-Path $check "DriveSight-0.1.0-win64\DriveSight.exe"
+    if (-not (Test-Path $zipExe)) { Stop-Build "DriveSight.exe missing after ZIP extraction" }
+    $env:QT_QPA_PLATFORM = "offscreen"
+    $env:QT_QUICK_BACKEND = "software"
+    $p = Start-Process -FilePath $zipExe -ArgumentList "--smoke-test" -WorkingDirectory (Split-Path $zipExe) -PassThru -Wait
+    if ($p.ExitCode -ne 0) { Stop-Build "ZIP smoke test failed with exit code $($p.ExitCode)" }
+    Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND
+    Write-Host "ZIP size: $((Get-Item $zip).Length) bytes"
+
+    # --- Inno Setup installer -------------------------------------------------
+    Invoke-Checked -Label "Chocolatey Inno Setup install" -Exe "choco" -Arguments @("install", "innosetup", "-y", "--no-progress")
+    $iscc = $null
+    foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+        if (Test-Path $candidate) { $iscc = $candidate; break }
+    }
+    if (-not $iscc) {
+        $hit = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*", "${env:ProgramFiles}\Inno Setup*" -Filter "ISCC.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($hit) { $iscc = $hit.FullName }
+    }
+    if (-not $iscc) { Stop-Build "ISCC.exe was not found after installing Inno Setup" }
+    Invoke-Checked -Label "Inno Setup compile" -Exe $iscc -Arguments @("packaging\windows\Drive-Sight.iss")
+    $setup = Join-Path $release "DriveSight-0.1.0-Setup.exe"
+    if (-not (Test-Path $setup)) { Stop-Build "Setup.exe was not produced" }
+    Write-Host "Setup size: $((Get-Item $setup).Length) bytes"
+
+    # --- Verify installer: silent install, launch, uninstall -----------------
+    $install = Join-Path $env:RUNNER_TEMP "ds-install"
+    if (Test-Path $install) { Remove-Item -Recurse -Force $install }
+    $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$install" -PassThru -Wait
+    if ($p.ExitCode -ne 0) { Stop-Build "Installer exited with code $($p.ExitCode)" }
+    $installedExe = Join-Path $install "DriveSight.exe"
+    if (-not (Test-Path $installedExe)) { Stop-Build "Installed DriveSight.exe was not found" }
+    if (-not (Test-Path (Join-Path $install "unins000.exe"))) { Stop-Build "Installed uninstaller was not found" }
+    $env:QT_QPA_PLATFORM = "offscreen"
+    $env:QT_QUICK_BACKEND = "software"
+    $p = Start-Process -FilePath $installedExe -ArgumentList "--smoke-test" -WorkingDirectory $install -PassThru -Wait
+    if ($p.ExitCode -ne 0) { Stop-Build "Installed DriveSight.exe smoke test failed with exit code $($p.ExitCode)" }
+    Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND
+    $u = Start-Process -FilePath (Join-Path $install "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
+    if ($u.ExitCode -ne 0) { Stop-Build "Uninstaller exited with code $($u.ExitCode)" }
+    if (Test-Path $installedExe) { Stop-Build "DriveSight.exe remained after uninstall" }
+    Write-Host "Installer install, launch, and uninstall checks passed"
+
+    # --- Checksums ------------------------------------------------------------
+    Push-Location $release
+    try {
+        Get-FileHash "DriveSight-0.1.0-win64.zip", "DriveSight-0.1.0-Setup.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
+    } finally {
+        Pop-Location
+    }
+    Get-Content (Join-Path $release "SHA256SUMS.txt")
+    Get-ChildItem $release | Select-Object Name, Length | Format-Table -AutoSize
+    Write-Host "Drive-Sight Windows build and packaging completed."
+} catch {
+    Stop-Build "Unexpected error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 }
-Get-Content (Join-Path $release "SHA256SUMS.txt")
-Get-ChildItem $release | Select-Object Name, Length | Format-Table -AutoSize
-Write-Host "Drive-Sight Windows build and packaging completed."

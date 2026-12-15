@@ -1,2 +1,0 @@
-url=https://temp.sh/BwYuP/drivesight-source.tar.gz
-sha256=3ce27c1ceea368bf969a38447373a3688e5f2c7ee552a4c359c80532dc31a1d9
