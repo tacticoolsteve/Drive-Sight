@@ -4,6 +4,10 @@ All notable changes to Drive-Sight are recorded here. Dates are ISO-8601.
 
 ## [0.2.0] — Unreleased
 
+- Added manual GitHub update checks and SHA-256 verified installer downloads.
+- Added startup timeouts, reduced camera stream changes, simplified navigation
+  and matched the native title bar to the dark app theme where supported.
+
 - Added experimental eye-region measurements, five-point session calibration,
   eyes-only and combined output, and manual Racing, Trucking and Flight presets.
 - Moved startup and shutdown to a worker, retained preview images during reload,

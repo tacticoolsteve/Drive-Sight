@@ -1,4 +1,9 @@
 #include "app_controller.hpp"
+#include "updater.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#include <dwmapi.h>
+#endif
 #include "frame_image_provider.hpp"
 
 #include <QEventLoop>
@@ -17,6 +22,9 @@
 #include <string>
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    _putenv_s("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
+#endif
     bool smokeTest = false;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--smoke-test") {
@@ -54,7 +62,9 @@ int main(int argc, char** argv) {
         }
     }
     AppController controller;
+    Updater updater;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("updates", &updater);
     engine.addImageProvider(QStringLiteral("frame"), new FrameImageProvider(&controller));
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
 
@@ -64,6 +74,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+#ifdef _WIN32
+    if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
+        const auto hwnd = reinterpret_cast<HWND>(window->winId());
+        const BOOL dark = TRUE;
+        const COLORREF caption = RGB(12, 16, 22);
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &caption, sizeof(caption));
+    }
+#endif
     if (smokeTest) {
         const QByteArray smokePlatform = qgetenv("QT_QPA_PLATFORM");
         std::cout << "Drive-Sight QML smoke test started; window loaded using "

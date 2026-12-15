@@ -156,7 +156,7 @@ DRIVESIGHT_SMOKE_PAGE=0 \
 
 `DRIVESIGHT_SMOKE_PAGE` selects the page index (0 Dashboard, 1 Head Tracking,
 2 Eye Tracking, 3 Calibration, 4 Response Curves, 5 Game Profiles, 6 Camera,
-7 Settings, 8 Diagnostics, 9 About). It works in offscreen mode with
+7 Settings, 8 Diagnostics). It works in offscreen mode with
 `QQuickWindow::grabWindow()`.
 
 ## Diagnostic UDP receiver

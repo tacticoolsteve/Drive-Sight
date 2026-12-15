@@ -61,3 +61,15 @@ See [manual checks](VALIDATION.md), [status](DEVELOPMENT_STATUS.md),
 [changes](CHANGELOG.md) and [dependency notices](THIRD_PARTY_NOTICES.md).
 The source repository includes DEVELOPMENT.md for building with CMake,
 C++20, Qt 6.8 and OpenCV 4.12.
+
+## Updates and camera recovery
+
+Use **Check for updates** at the bottom of the sidebar. This contacts GitHub
+only on request. For a newer stable version select **Download update**, then
+stop tracking and choose **Install and exit**. The app checks the installer
+against the SHA-256 digest supplied by GitHub. Setup installs a per-user copy.
+Portable folders are left unchanged.
+
+If startup times out, close other camera apps and enable desktop camera access
+under Windows camera privacy settings. Refresh, select the webcam by name,
+and retry at 720p / 30 FPS. If a driver remains busy, reconnect the webcam.

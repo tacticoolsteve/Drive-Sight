@@ -8,8 +8,8 @@ attach recordings, calibration files or unique device identifiers.
 
 - On a clean Windows 10 or 11 x64 account without Qt, OpenCV or development
   tools, compare both files with SHA256SUMS.txt using Get-FileHash.
-- Extract the ZIP to a fresh folder. Start DriveSight.exe. Check About says
-  0.2.0, the icon renders, all ten pages open, text fits at 100% and 150%
+- Extract the ZIP to a fresh folder. Start DriveSight.exe. Check the header says
+  0.2.0, the icon renders, all nine pages open, text fits at 100% and 150%
   scaling, and no DLL or QML errors appear. Repeat with a normal Setup install
   and its Start menu shortcut. Confirm Installed apps lists the right version.
 - Close the installed copy and remove it through Installed apps. Verify the
@@ -82,3 +82,11 @@ and release are absent. Push the validated source and annotated v0.2.0 tag
 without force. Publish Drive-Sight v0.2.0 using the reviewed notes and only
 the tested ZIP, Setup and SHA256SUMS.txt. Download both assets anonymously,
 check hashes and confirm the release page and download links work.
+
+## Updates and window checks
+
+Verify dragging, snapping, resizing, minimizing, restoring and closing on
+Windows 10 and 11. Test a stalled driver and a missing first frame. Expect a
+timeout within about 15 seconds and a responsive retry. Check offline update
+failure and retry. With a newer stable build verify the offered version,
+download, digest mismatch rejection, explicit install and resulting version.

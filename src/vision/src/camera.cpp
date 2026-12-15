@@ -69,12 +69,18 @@ bool Camera::open(int index, const CameraFormat& requested, std::string* error) 
             return fail("Camera " + std::to_string(index) + " could not be opened. Check camera permissions and other apps.");
         }
 
-        // MJPEG is the most widely supported format for 720p/1080p webcams.
-        candidate->set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-        candidate->set(cv::CAP_PROP_FRAME_WIDTH, requested.width);
-        candidate->set(cv::CAP_PROP_FRAME_HEIGHT, requested.height);
-        candidate->set(cv::CAP_PROP_FPS, requested.fps);
-        candidate->set(cv::CAP_PROP_BUFFERSIZE, 1);
+        // MSMF renegotiates the stream on each set. Avoid extra restarts.
+        if (backend != cv::CAP_MSMF) {
+            candidate->set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+            candidate->set(cv::CAP_PROP_BUFFERSIZE, 1);
+        }
+        const auto request = [&](int property, double value) {
+            if (std::abs(candidate->get(property) - value) > 0.01)
+                candidate->set(property, value);
+        };
+        request(cv::CAP_PROP_FRAME_WIDTH, requested.width);
+        request(cv::CAP_PROP_FRAME_HEIGHT, requested.height);
+        request(cv::CAP_PROP_FPS, requested.fps);
 
         if (!candidate->isOpened()) {
             return fail("Camera " + std::to_string(index) + " closed during configuration");

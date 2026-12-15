@@ -20,7 +20,7 @@ Racing, Trucking and Flight presets are selectable manually. OpenTrack UDP
 port and output changes take effect without reopening the camera.
 
 ## Interface and Usability
-The dashboard identifies the current mode and preset. Eye calibration shows
+The sidebar offers manual update checks and verified installer downloads. Camera startup now has a timeout. The dashboard identifies the current mode and preset. Eye calibration shows
 the target, capture progress and rejected samples.
 
 ## Performance and Stability

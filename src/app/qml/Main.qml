@@ -9,7 +9,7 @@ ApplicationWindow {
     minimumWidth: 1120
     minimumHeight: 720
     visible: true
-    title: "Drive-Sight — Head & Eye Tracking"
+    title: "Drive-Sight"
     color: "#0b0e12"
     font.family: "Segoe UI"
     font.pixelSize: 13
@@ -29,7 +29,7 @@ ApplicationWindow {
     palette.light: "#e8eef5"
 
     property color cBg: "#0b0e12"
-    property color cSidebar: "#0e131a"
+    property color cSidebar: "#0c1016"
     property color cPanel: "#111820"
     property color cPanelAlt: "#0d141b"
     property color cBorder: "#1e2a37"
@@ -44,16 +44,16 @@ ApplicationWindow {
     property color cDanger: "#ff6b75"
     property int currentPage: 0
     property var navModel: [
-        { title: "Dashboard", tag: "01" },
-        { title: "Head Tracking", tag: "02" },
-        { title: "Eye Tracking", tag: "03" },
-        { title: "Calibration", tag: "04" },
-        { title: "Response Curves", tag: "05" },
-        { title: "Game Profiles", tag: "06" },
-        { title: "Camera", tag: "07" },
-        { title: "Settings", tag: "08" },
-        { title: "Diagnostics", tag: "09" },
-        { title: "About", tag: "10" }
+        { title: "Dashboard" },
+        { title: "Head Tracking" },
+        { title: "Eye Tracking" },
+        { title: "Calibration" },
+        { title: "Response Curves" },
+        { title: "Game Profiles" },
+        { title: "Camera" },
+        { title: "Settings" },
+        { title: "Diagnostics" }
+
     ]
 
     component Panel: Rectangle {
@@ -526,7 +526,7 @@ ApplicationWindow {
         // Sidebar
         // -----------------------------------------------------------------
         Rectangle {
-            Layout.preferredWidth: 224
+            Layout.preferredWidth: 206
             Layout.fillHeight: true
             color: window.cSidebar
             Rectangle {
@@ -544,7 +544,7 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: 8
-                    Layout.bottomMargin: 22
+                    Layout.bottomMargin: 16
                     spacing: 10
                     Rectangle {
                         width: 4
@@ -561,12 +561,7 @@ ApplicationWindow {
                             font.bold: true
                             font.letterSpacing: 1.6
                         }
-                        Text {
-                            text: "SIM TRACKING SYSTEM"
-                            color: "#6e8297"
-                            font.pixelSize: 9
-                            font.letterSpacing: 1.4
-                        }
+
                     }
                 }
 
@@ -574,7 +569,7 @@ ApplicationWindow {
                     model: window.navModel
                     delegate: Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 40
+                        Layout.preferredHeight: 42
                         radius: 4
                         color: window.currentPage === index
                                ? "#16283b"
@@ -593,12 +588,6 @@ ApplicationWindow {
                             anchors.leftMargin: 13
                             anchors.rightMargin: 10
                             spacing: 11
-                            Text {
-                                text: modelData.tag
-                                color: window.currentPage === index ? "#67b8ff" : "#50657b"
-                                font.pixelSize: 10
-                                font.family: "monospace"
-                            }
                             Text {
                                 text: modelData.title
                                 color: window.currentPage === index ? "#eef5fc" : "#a9b8c9"
@@ -619,26 +608,25 @@ ApplicationWindow {
 
                 Item { Layout.fillHeight: true }
 
-                Rectangle {
+                Text {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: "#19242f"
+                    text: updates.message
+                    visible: text.length > 0
+                    wrapMode: Text.WordWrap
+                    color: "#9fb7ce"
+                    font.pixelSize: 12
                 }
-                ColumnLayout {
+                DsButton {
                     Layout.fillWidth: true
-                    Layout.topMargin: 8
-                    spacing: 3
-                    Text {
-                        text: "LOCAL PROCESSING"
-                        color: "#6d8297"
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.2
-                    }
-                    Text {
-                        text: "Video never leaves this PC."
-                        color: "#4e6276"
-                        font.pixelSize: 10
-                    }
+                    text: ["Check for updates", "Please wait…", "Download update", "Install and exit"][updates.stage]
+                    enabled: updates.stage !== 1 && !(updates.stage === 3 && app.tracking)
+                    primary: updates.stage >= 2
+                    onClicked: updates.advance()
+                }
+                Text {
+                    visible: updates.stage === 3 && app.tracking
+                    text: "Stop tracking to install."
+                    color: window.cWarn
                 }
             }
         }
@@ -830,7 +818,7 @@ ApplicationWindow {
                                                           ? app.lastError
                                                           : (app.tracking
                                                              ? "Waiting for the first processed frame."
-                                                             : "Select a webcam and start tracking. Video is processed locally and is not recorded.")
+                                                             : "Choose a webcam above, then select Start tracking.")
                                                     color: app.lastError.length > 0 ? window.cWarn : "#74889d"
                                                     font.pixelSize: 12
                                                     wrapMode: Text.WordWrap
@@ -1953,105 +1941,6 @@ ApplicationWindow {
                     }
                 }
 
-                // =========================================================
-                // 10 About
-                // =========================================================
-                Item {
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 18
-                        spacing: 14
-
-                        Panel {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 440
-                            Layout.fillHeight: true
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 18
-                                spacing: 10
-                                RowLayout {
-                                    spacing: 12
-                                    Rectangle { width: 4; height: 42; radius: 2; color: window.cAccent }
-                                    ColumnLayout {
-                                        spacing: 2
-                                        Text { text: "DRIVE-SIGHT"; color: "#f1f6fb"; font.pixelSize: 22; font.bold: true; font.letterSpacing: 1.8 }
-                                        Text { text: "Version " + app.version + " — Windows validation candidate"; color: "#7f93a7"; font.pixelSize: 12 }
-                                    }
-                                }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Drive-Sight is a native desktop eye and head tracking application for driving, racing, flight, and other compatible PC simulators. The current build focuses on genuine webcam-based 6-DoF head tracking. It needs only a standard webcam, processes video locally, and does not require special cameras, markers, or head-mounted hardware."
-                                    color: "#9eb0c3"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                    lineHeight: 1.3
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Includes head tracking, experimental five-point eye calibration, combined output, three manual presets and OpenTrack UDP. Gaze accuracy and game compatibility are unverified."
-                                    color: "#7f93a7"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                    lineHeight: 1.3
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Unavailable in this version: response curve editing, native TrackIR and FreeTrack adapters, global hotkeys and camera exposure controls."
-                                    color: "#71859a"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                    lineHeight: 1.3
-                                }
-                                Item { Layout.fillHeight: true }
-                            }
-                        }
-
-                        Panel {
-                            Layout.preferredWidth: 400
-                            Layout.fillHeight: true
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 18
-                                spacing: 9
-                                Text {
-                                    text: "THIRD-PARTY NOTICES"
-                                    color: "#a9b9ca"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    font.letterSpacing: 1.1
-                                }
-                                DataRow { label: "OpenCV 4.12"; value: "Apache-2.0" }
-                                DataRow { label: "Qt 6.8"; value: "LGPLv3 (dynamic linking)" }
-                                DataRow { label: "YuNet 2023mar model"; value: "MIT — Shiqi Yu" }
-                                DataRow { label: "Test portrait"; value: "CC BY 3.0 — Pete Souza" }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Full license texts and redistribution notes are in THIRD_PARTY_NOTICES.md and assets/models/LICENSE.yunet. Qt is loaded dynamically; users may replace Qt libraries under LGPLv3 terms."
-                                    color: "#7f93a7"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                    lineHeight: 1.3
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Drive-Sight does not upload camera frames, landmarks, or calibration data. It works offline after installation."
-                                    color: "#6f8499"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                }
-                                Item { Layout.fillHeight: true }
-                                Text {
-                                    text: "Local-first tracking. Built with C++20, Qt Quick, and OpenCV."
-                                    color: "#50657b"
-                                    font.pixelSize: 11
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

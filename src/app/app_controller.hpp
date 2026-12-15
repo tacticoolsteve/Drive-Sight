@@ -8,7 +8,9 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <atomic>
 #include <future>
+#include <QElapsedTimer>
 #include <memory>
 #include <mutex>
 
@@ -200,6 +202,9 @@ private slots:
 
 private:
     void synchronizeEngine();
+    QElapsedTimer startupClock_;
+    QElapsedTimer operationClock_;
+    std::shared_ptr<std::atomic_bool> abandoned_;
     std::future<QString> transition_;
     bool pendingTransition_ = false;
     int eyeStep_ = 0;
@@ -220,7 +225,7 @@ private:
     QString resolveModelPath() const;
     drivesight::vision::EngineOptions buildEngineOptions() const;
 
-    std::unique_ptr<drivesight::vision::TrackingEngine> engine_;
+    std::shared_ptr<drivesight::vision::TrackingEngine> engine_;
     QTimer pollTimer_;
 
     bool tracking_ = false;

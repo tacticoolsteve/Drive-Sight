@@ -86,7 +86,7 @@ endif()
 # ---------------------------------------------------------------------------
 set(DRIVESIGHT_HAVE_APP OFF)
 if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
-    find_package(Qt6 6.8 QUIET COMPONENTS Quick Gui Qml QuickControls2)
+    find_package(Qt6 6.8 QUIET COMPONENTS Network Quick Gui Qml QuickControls2)
     if(Qt6_FOUND)
         message(STATUS "Drive-Sight Qt: ${Qt6_VERSION}")
         set(DRIVESIGHT_HAVE_APP ON)
@@ -95,6 +95,8 @@ if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
 
         add_executable(drive_sight WIN32
             src/app/main.cpp
+            src/app/updater.hpp
+            src/app/updater.cpp
             src/app/app_controller.hpp
             src/app/app_controller.cpp
             src/app/frame_image_provider.hpp
@@ -107,6 +109,7 @@ if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
             string(REPLACE "\\" "\\\\" DRIVESIGHT_ICON_PATH "${DRIVESIGHT_ICON_PATH_RAW}")
             configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/app/windows_app.rc.in"
                            "${CMAKE_CURRENT_BINARY_DIR}/windows_app.rc" @ONLY)
+            target_link_libraries(drive_sight PRIVATE dwmapi)
             target_sources(drive_sight PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows_app.rc")
         endif()
         target_include_directories(drive_sight PRIVATE
@@ -116,6 +119,7 @@ if(DRIVESIGHT_BUILD_APPS AND DRIVESIGHT_HAVE_VISION)
             drivesight_vision
             drivesight_core
             Qt6::Quick
+            Qt6::Network
             Qt6::QuickControls2
             Qt6::Gui
             Qt6::Qml

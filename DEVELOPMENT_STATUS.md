@@ -26,7 +26,7 @@ this candidate. See VALIDATION.md for repeatable acceptance tests.
   math and wire formats, synthetic pose, YuNet and eye measurements on one
   static portrait, blank-image rejection, calibration mapping and rejection.
   Static tests cannot establish gaze accuracy.
-- Staged QML screens 0–9 loaded offscreen with software rendering. Packaged
+- Staged QML screens 0–8 loaded offscreen with software rendering. Packaged
   smoke mode loads the adjacent YuNet file and checks QML startup. The model
   SHA-256 matches THIRD_PARTY_NOTICES.md. File and product version are 0.2.0.
 - Windows enumerated cameras. The requested webcam returned 0x80070005
@@ -49,7 +49,7 @@ before publication. A project-wide source license has not been selected.
 
 ## Final local package checks
 
-The extracted ZIP matched all 1,300 staged files by SHA-256. All ten pages
+The extracted ZIP matched all 1,300 staged files by SHA-256. All nine pages
 loaded with offscreen software rendering and the Windows platform startup
 check passed with a system-only PATH. The bundled diagnostic receiver decoded
 one known 48-byte loopback datagram. This did not involve a camera or game.
@@ -58,3 +58,18 @@ Inno Setup 7.1.1 x64 generated Setup. With registration and shortcuts skipped,
 the temporary installation, installed dashboard smoke test and uninstall
 passed. The executable was absent after uninstall. Normal registration still
 requires validation. Neither GitHub workflow has run for this candidate.
+
+## Camera and interface revision
+
+Camera open and first-frame waits now time out. Media Foundation hardware
+transforms are disabled and unnecessary stream changes are skipped. The
+Logitech open attempt still failed in this environment. Successful capture,
+timeouts on a stalled physical device and flicker remain unverified.
+The native title bar requests dark system styling, with caption and border
+color where supported. Navigation uses nine pages without numbering.
+A live GitHub stable-version check returned no newer version. Download and
+installation of a future update remain unverified.
+
+A test-only delayed startup (14 seconds before driver entry) triggered the
+timeout with an 18 ms maximum gap on the 16 ms event timer. No camera frames
+were used for this test. The delay is absent from the packaged executable.

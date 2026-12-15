@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <array>
+#include <thread>
 #include <QSettings>
 #include <QStringList>
 #include <QUrl>
@@ -24,7 +25,7 @@ QString formatNumber(double value, int precision = 2) {
 }  // namespace
 
 AppController::AppController(QObject* parent) : QObject(parent) {
-    engine_ = std::make_unique<drivesight::vision::TrackingEngine>();
+    engine_ = std::make_shared<drivesight::vision::TrackingEngine>();
     loadSettings();
     refreshCamerasInternal();
 
@@ -35,9 +36,14 @@ AppController::AppController(QObject* parent) : QObject(parent) {
 
 AppController::~AppController() {
     pollTimer_.stop();
-    if (transition_.valid()) transition_.wait();
-    if (engine_) {
-        engine_->stop();
+    if (transition_.valid()) {
+        abandoned_->store(true);
+        transition_.wait_for(std::chrono::milliseconds(500));
+    } else if (engine_->isRunning()) {
+        auto stop = std::packaged_task<void()>([engine = engine_] { engine->stop(); });
+        auto done = stop.get_future();
+        std::thread(std::move(stop)).detach();
+        done.wait_for(std::chrono::milliseconds(800));
     }
 }
 
@@ -164,6 +170,14 @@ void AppController::refreshCamerasInternal() {
     }
 
     cameraSelection_ = 0;
+    if (!QSettings().contains("camera/deviceIndex")) {
+        for (const auto& device : cameraDevices_) {
+            if (QString::fromStdString(device.name).contains("webcam", Qt::CaseInsensitive)) {
+                savedCameraIndex_ = device.index;
+                break;
+            }
+        }
+    }
     for (std::size_t i = 0; i < cameraDevices_.size(); ++i) {
         if (cameraDevices_[i].index == savedCameraIndex_) {
             cameraSelection_ = static_cast<int>(i);
@@ -419,6 +433,7 @@ void AppController::startTracking() {
     resetLiveReadings();
 
     tracking_ = true;
+    startupClock_.start();
     synchronizeEngine();
     status_ = QStringLiteral("Starting camera");
     emit stateChanged();
@@ -433,20 +448,27 @@ void AppController::synchronizeEngine() {
     }
     pendingTransition_ = false;
     const auto options = buildEngineOptions();
-    transition_ = std::async(std::launch::async,
-        [engine = engine_.get(), start = tracking_, options]() -> QString {
+    operationClock_.start();
+    abandoned_ = std::make_shared<std::atomic_bool>(false);
+    std::packaged_task<QString()> operation(
+        [engine = engine_, start = tracking_, options, cancelled = abandoned_]() -> QString {
             try {
                 if (!start) {
                     engine->stop();
                     return {};
                 }
                 std::string error;
-                if (!engine->start(options, &error)) return QString::fromStdString(error);
+                auto initial = options;
+                initial.outputProtocol = drivesight::OutputProtocol::Off;
+                if (!engine->start(initial, &error)) return QString::fromStdString(error);
+                if (cancelled->load()) engine->stop();
                 return {};
             } catch (const std::exception& e) {
                 return QString::fromUtf8(e.what());
             }
         });
+    transition_ = operation.get_future();
+    std::thread(std::move(operation)).detach();
 }
 
 void AppController::changeEyeMode(int mode) {
@@ -470,6 +492,8 @@ void AppController::stopTracking() {
         return;
     }
     tracking_ = false;
+    startupClock_.invalidate();
+    if (transition_.valid()) abandoned_->store(true);
     synchronizeEngine();
     resetLiveReadings();
     status_ = QStringLiteral("Stopped");
@@ -540,6 +564,28 @@ void AppController::recenter() {
 }
 
 void AppController::pollEngine() {
+    const bool busy = transition_.valid() &&
+        transition_.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+    if ((busy && operationClock_.elapsed() > 12000) ||
+        (tracking_ && startupClock_.isValid() && startupClock_.elapsed() > 15000)) {
+        if (transition_.valid()) {
+            abandoned_->store(true);
+            transition_ = {};
+            pendingTransition_ = false;
+            engine_ = std::make_shared<drivesight::vision::TrackingEngine>();
+        } else {
+            tracking_ = false;
+            synchronizeEngine();
+        }
+        tracking_ = false;
+        startupClock_.invalidate();
+        resetLiveReadings();
+        status_ = "Camera timed out";
+        lastError_ = "Close other camera apps, check desktop camera access, then retry at 720p / 30 FPS.";
+        emit stateChanged();
+        emit snapshotChanged();
+        return;
+    }
     if (transition_.valid()) {
         if (transition_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         const auto error = transition_.get();
@@ -569,6 +615,7 @@ void AppController::pollEngine() {
         return;
     }
     const drivesight::vision::EngineSnapshot snapshot = engine_->snapshot();
+    if (snapshot.sequence > 0) startupClock_.invalidate();
     bool stateChangedFlag = false;
 
     const QString nextStatus = QString::fromStdString(snapshot.status);

@@ -218,7 +218,7 @@ bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
         impl.snapshot.cameraBackend = camera->backendName();
         impl.snapshot.backend = "OpenCV DNN CPU (YuNet 2023mar)";
         impl.snapshot.outputStatus = initialOutputStatus;
-        impl.snapshot.status = "Starting camera";
+        impl.snapshot.status = "Waiting for first frame";
     }
 
     auto* rawImpl = impl_.get();
