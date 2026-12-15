@@ -1,2 +1,0 @@
-url=https://temp.sh/ASIgD/drivesight-source.tar.gz
-sha256=b532eaa4fca2159a2bc477ed3d855c7529da17c3ec73bb275bfb1a835b300a0c

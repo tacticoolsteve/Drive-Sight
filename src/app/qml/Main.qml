@@ -1,0 +1,2003 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: window
+    width: 1480
+    height: 920
+    minimumWidth: 1120
+    minimumHeight: 720
+    visible: true
+    title: "Drive-Sight — Head Tracking"
+    color: "#0b0e12"
+    font.family: "Segoe UI"
+    font.pixelSize: 13
+
+    palette.window: "#0b0e12"
+    palette.windowText: "#e8eef5"
+    palette.base: "#0e141b"
+    palette.alternateBase: "#111923"
+    palette.text: "#e8eef5"
+    palette.button: "#16212c"
+    palette.buttonText: "#e8eef5"
+    palette.highlight: "#2f9bff"
+    palette.highlightedText: "#ffffff"
+    palette.mid: "#263648"
+    palette.dark: "#070b10"
+    palette.midlight: "#1c2937"
+    palette.light: "#e8eef5"
+
+    property color cBg: "#0b0e12"
+    property color cSidebar: "#0e131a"
+    property color cPanel: "#111820"
+    property color cPanelAlt: "#0d141b"
+    property color cBorder: "#1e2a37"
+    property color cBorderSoft: "#17222d"
+    property color cText: "#e8eef5"
+    property color cMuted: "#8696a8"
+    property color cFaint: "#5e7186"
+    property color cAccent: "#2f9bff"
+    property color cAccentSoft: "#184a78"
+    property color cSuccess: "#42d392"
+    property color cWarn: "#f5b455"
+    property color cDanger: "#ff6b75"
+    property int currentPage: 0
+    property var navModel: [
+        { title: "Dashboard", tag: "01" },
+        { title: "Head Tracking", tag: "02" },
+        { title: "Eye Tracking", tag: "03" },
+        { title: "Calibration", tag: "04" },
+        { title: "Response Curves", tag: "05" },
+        { title: "Game Profiles", tag: "06" },
+        { title: "Camera", tag: "07" },
+        { title: "Settings", tag: "08" },
+        { title: "Diagnostics", tag: "09" },
+        { title: "About", tag: "10" }
+    ]
+
+    component Panel: Rectangle {
+        color: window.cPanel
+        border.color: window.cBorder
+        border.width: 1
+        radius: 6
+    }
+
+    component DsButton: Button {
+        id: btn
+        property bool primary: false
+        property bool dangerStyle: false
+        implicitHeight: 34
+        leftPadding: 14
+        rightPadding: 14
+        font.pixelSize: 11
+        font.bold: true
+        font.letterSpacing: 0.7
+        background: Rectangle {
+            radius: 4
+            color: btn.down
+                   ? "#175a9c"
+                   : (btn.dangerStyle ? "#3a1b21" : (btn.primary ? "#1d6fbc" : "#16212c"))
+            border.color: btn.dangerStyle ? "#964553" : (btn.primary ? "#46a8ff" : "#2b3d50")
+            border.width: 1
+            opacity: btn.enabled ? 1.0 : 0.45
+        }
+        contentItem: Text {
+            text: btn.text
+            color: btn.enabled ? "#f2f7fc" : "#718397"
+            font: btn.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    component DsCombo: ComboBox {
+        id: combo
+        property var optionModel: []
+        implicitHeight: 34
+        font.pixelSize: 12
+        model: combo.optionModel
+        background: Rectangle {
+            radius: 4
+            color: combo.enabled ? "#131c26" : "#10161d"
+            border.color: combo.hovered || combo.popup.visible ? "#355b82" : "#263648"
+            border.width: 1
+        }
+        contentItem: Text {
+            leftPadding: 10
+            rightPadding: 26
+            text: combo.displayText
+            color: combo.enabled ? "#dce7f2" : "#67788b"
+            font: combo.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: Text {
+            x: combo.width - width - 10
+            y: combo.topPadding + (combo.availableHeight - height) / 2
+            text: "▾"
+            color: combo.enabled ? "#8fa3b8" : "#54677b"
+            font.pixelSize: 12
+        }
+    }
+
+    component DsSlider: ColumnLayout {
+        id: sliderRoot
+        property string label: ""
+        property string unit: ""
+        property real from: 0
+        property real to: 1
+        property real stepSize: 0.01
+        property real currentValue: 0
+        property int decimals: 2
+        signal valueEdited(real newValue)
+        spacing: 2
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: sliderRoot.label
+                color: "#c3d0de"
+                font.pixelSize: 12
+            }
+            Item { Layout.fillWidth: true }
+            Text {
+                text: sliderRoot.currentValue.toFixed(sliderRoot.decimals) + sliderRoot.unit
+                color: "#e8eef5"
+                font.pixelSize: 12
+                font.family: "monospace"
+            }
+        }
+        Slider {
+            id: sliderControl
+            Layout.fillWidth: true
+            implicitHeight: 24
+            from: sliderRoot.from
+            to: sliderRoot.to
+            stepSize: sliderRoot.stepSize
+            value: sliderRoot.currentValue
+            onMoved: sliderRoot.valueEdited(value)
+            background: Rectangle {
+                x: sliderControl.leftPadding
+                y: sliderControl.topPadding + sliderControl.availableHeight / 2 - height / 2
+                width: sliderControl.availableWidth
+                height: 4
+                radius: 2
+                color: "#1d2a38"
+                Rectangle {
+                    width: parent.width * sliderControl.visualPosition
+                    height: parent.height
+                    radius: 2
+                    color: "#2f9bff"
+                }
+            }
+            handle: Rectangle {
+                x: sliderControl.leftPadding + sliderControl.visualPosition * (sliderControl.availableWidth - width)
+                y: sliderControl.topPadding + (sliderControl.availableHeight - height) / 2
+                implicitWidth: 14
+                implicitHeight: 14
+                radius: 7
+                color: sliderControl.pressed ? "#8ac8ff" : "#e8eef5"
+                border.color: "#2f9bff"
+                border.width: 1
+            }
+        }
+    }
+
+    component DsCheck: Item {
+        id: checkRoot
+        property string label: ""
+        property bool checked: false
+        signal toggledByUser(bool newValue)
+        implicitWidth: 240
+        implicitHeight: 28
+        RowLayout {
+            anchors.fill: parent
+            spacing: 9
+            Rectangle {
+                width: 15
+                height: 15
+                radius: 3
+                color: checkRoot.checked ? "#2f9bff" : "#131c26"
+                border.color: checkRoot.checked ? "#56b3ff" : "#364b60"
+                border.width: 1
+                Text {
+                    anchors.centerIn: parent
+                    visible: checkRoot.checked
+                    text: "✓"
+                    color: "#ffffff"
+                    font.pixelSize: 10
+                    font.bold: true
+                }
+            }
+            Text {
+                text: checkRoot.label
+                color: "#c6d3e1"
+                font.pixelSize: 12
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: checkRoot.toggledByUser(!checkRoot.checked)
+        }
+    }
+
+    component MetricBlock: ColumnLayout {
+        id: metric
+        property string label: ""
+        property string value: "—"
+        property string unit: ""
+        spacing: 3
+        Layout.fillWidth: true
+        Text {
+            text: metric.label
+            color: "#73869a"
+            font.pixelSize: 10
+            font.letterSpacing: 0.9
+        }
+        RowLayout {
+            spacing: 4
+            Text {
+                text: metric.value
+                color: "#edf4fb"
+                font.pixelSize: 22
+                font.family: "monospace"
+            }
+            Text {
+                text: metric.unit
+                color: "#7e91a5"
+                font.pixelSize: 10
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 3
+            }
+        }
+    }
+
+    component DataRow: RowLayout {
+        id: dataRow
+        property string label: ""
+        property string value: ""
+        property color valueColor: "#e8eef5"
+        property real labelWidth: 185
+        Layout.fillWidth: true
+        spacing: 12
+        Text {
+            text: dataRow.label
+            color: "#8093a8"
+            font.pixelSize: 12
+            Layout.preferredWidth: dataRow.labelWidth
+        }
+        Text {
+            text: dataRow.value
+            color: dataRow.valueColor
+            font.pixelSize: 12
+            font.family: "monospace"
+            Layout.fillWidth: true
+            wrapMode: Text.WrapAnywhere
+        }
+    }
+
+    component AxisReadout: ColumnLayout {
+        id: axisRoot
+        property string label: ""
+        property real value: 0
+        property string unit: "°"
+        property real range: 75
+        property int decimals: 1
+        spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                text: axisRoot.label
+                color: "#8193a7"
+                font.pixelSize: 10
+                font.letterSpacing: 0.9
+            }
+            Item { Layout.fillWidth: true }
+            Text {
+                text: axisRoot.value.toFixed(axisRoot.decimals) + axisRoot.unit
+                color: "#e8eef5"
+                font.pixelSize: 13
+                font.family: "monospace"
+            }
+        }
+        Rectangle {
+            id: axisTrack
+            Layout.fillWidth: true
+            height: 4
+            radius: 2
+            color: "#1a2633"
+            property real normalized: Math.max(-1, Math.min(1, axisRoot.value / axisRoot.range))
+            Rectangle {
+                width: Math.abs(axisTrack.normalized) * axisTrack.width * 0.5
+                height: parent.height
+                radius: 2
+                color: axisTrack.normalized >= 0 ? "#2f9bff" : "#f5b455"
+                x: axisTrack.width * 0.5 + (axisTrack.normalized >= 0 ? 0 : -width)
+            }
+            Rectangle {
+                x: axisTrack.width * 0.5 - 0.5
+                width: 1
+                height: 8
+                y: -2
+                color: "#43566a"
+            }
+        }
+    }
+
+    component PoseCompareRow: RowLayout {
+        id: compareRow
+        property string label: ""
+        property real raw: 0
+        property real output: 0
+        property string unit: "°"
+        Layout.fillWidth: true
+        spacing: 10
+        Text {
+            text: compareRow.label
+            color: "#8395a9"
+            font.pixelSize: 11
+            font.letterSpacing: 0.8
+            Layout.preferredWidth: 58
+        }
+        Text {
+            text: compareRow.raw.toFixed(2) + compareRow.unit
+            color: "#93a6bb"
+            font.pixelSize: 12
+            font.family: "monospace"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignRight
+        }
+        Text {
+            text: compareRow.output.toFixed(2) + compareRow.unit
+            color: "#e8eef5"
+            font.pixelSize: 12
+            font.family: "monospace"
+            Layout.preferredWidth: 90
+            horizontalAlignment: Text.AlignRight
+        }
+    }
+
+    function clampValue(value, low, high) {
+        return Math.max(low, Math.min(high, value));
+    }
+
+    function paintHead(canvas) {
+        var ctx = canvas.getContext("2d");
+        var w = canvas.width;
+        var h = canvas.height;
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        var cx = w * 0.5;
+        var cy = h * 0.5 + 2;
+        var scale = Math.min(w, h) * 0.27;
+
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#1b2938";
+        ctx.beginPath();
+        ctx.arc(cx, cy, scale * 1.58, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx - scale * 1.95, cy);
+        ctx.lineTo(cx + scale * 1.95, cy);
+        ctx.stroke();
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - scale * 1.75);
+        ctx.lineTo(cx, cy + scale * 1.75);
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+
+        var yaw = app.yawDeg * Math.PI / 180;
+        var pitch = app.pitchDeg * Math.PI / 180;
+        var roll = app.rollDeg * Math.PI / 180;
+        var cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+        var cpitch = Math.cos(pitch), spitch = Math.sin(pitch);
+        var croll = Math.cos(roll), sroll = Math.sin(roll);
+
+        function rotate(x, y, z) {
+            var x1 = x * cyaw + z * syaw;
+            var z1 = -x * syaw + z * cyaw;
+            var y1 = y;
+            var y2 = y1 * cpitch + z1 * spitch;
+            var z2 = -y1 * spitch + z1 * cpitch;
+            var x2 = x1;
+            var x3 = x2 * croll + y2 * sroll;
+            var y3 = -x2 * sroll + y2 * croll;
+            return [x3, y3, z2];
+        }
+
+        function project(x, y, z) {
+            var rotated = rotate(x, y, z);
+            var perspective = 3.2 / (3.2 - rotated[2]);
+            return [cx + rotated[0] * scale * perspective, cy - rotated[1] * scale * perspective];
+        }
+
+        function strokePath(points, color, width, alpha) {
+            if (points.length < 2) {
+                return;
+            }
+            ctx.beginPath();
+            var first = project(points[0][0], points[0][1], points[0][2]);
+            ctx.moveTo(first[0], first[1]);
+            for (var i = 1; i < points.length; ++i) {
+                var point = project(points[i][0], points[i][1], points[i][2]);
+                ctx.lineTo(point[0], point[1]);
+            }
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.stroke();
+            ctx.globalAlpha = 1.0;
+        }
+
+        // Head ellipsoid wireframe: latitude rings and longitude arcs.
+        for (var lat = -60; lat <= 60; lat += 30) {
+            var ring = [];
+            var latRad = lat * Math.PI / 180;
+            for (var lon = 0; lon <= 360; lon += 15) {
+                var lonRad = lon * Math.PI / 180;
+                ring.push([0.82 * Math.cos(latRad) * Math.cos(lonRad),
+                           1.04 * Math.sin(latRad),
+                           0.90 * Math.cos(latRad) * Math.sin(lonRad)]);
+            }
+            strokePath(ring, "#4f86b8", 1.1, 0.62);
+        }
+        for (var meridian = 0; meridian < 8; ++meridian) {
+            var arc = [];
+            var mRad = meridian * Math.PI / 4;
+            for (var a = -75; a <= 75; a += 15) {
+                var aRad = a * Math.PI / 180;
+                arc.push([0.82 * Math.cos(aRad) * Math.cos(mRad),
+                          1.04 * Math.sin(aRad),
+                          0.90 * Math.cos(aRad) * Math.sin(mRad)]);
+            }
+            strokePath(arc, "#3b6e9c", 1.0, 0.5);
+        }
+
+        // Facial feature markers show orientation clearly.
+        var noseBase = project(0, 0.05, 0.86);
+        var noseTip = project(0, -0.08, 1.16);
+        ctx.beginPath();
+        ctx.moveTo(noseBase[0], noseBase[1]);
+        ctx.lineTo(noseTip[0], noseTip[1]);
+        ctx.strokeStyle = "#2f9bff";
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(noseTip[0], noseTip[1], 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#54b3ff";
+        ctx.fill();
+
+        var eyePoints = [project(-0.29, 0.16, 0.82), project(0.29, 0.16, 0.82)];
+        for (var e = 0; e < eyePoints.length; ++e) {
+            ctx.beginPath();
+            ctx.arc(eyePoints[e][0], eyePoints[e][1], 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = "#42d392";
+            ctx.fill();
+        }
+        strokePath([[-0.27, -0.44, 0.78], [0.0, -0.48, 0.87], [0.27, -0.44, 0.78]],
+                   "#9ab1c7", 1.2, 0.8);
+
+        // Body axes, drawn from the head origin.
+        var origin = project(0, 0, 0);
+        function axisLine(x, y, z, color) {
+            var tip = project(x, y, z);
+            ctx.beginPath();
+            ctx.moveTo(origin[0], origin[1]);
+            ctx.lineTo(tip[0], tip[1]);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+        }
+        axisLine(1.55, 0, 0, "#8ca0b5");
+        axisLine(0, 1.5, 0, "#42d392");
+        axisLine(0, 0, 1.5, "#2f9bff");
+
+        ctx.font = "10px monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = app.faceFound ? "#7e93a9" : "#65788d";
+        ctx.fillText(!app.tracking ? "TRACKING STOPPED"
+                     : (app.faceFound ? (app.headCalibrated ? "TRACKING" : "NEUTRAL NOT SET")
+                                      : "SEARCHING FOR FACE"),
+                     cx, h - 8);
+    }
+
+    Connections {
+        target: app
+        function onSnapshotChanged() {
+            headCanvas.requestPaint();
+        }
+        function onStateChanged() {
+            headCanvas.requestPaint();
+        }
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // -----------------------------------------------------------------
+        // Sidebar
+        // -----------------------------------------------------------------
+        Rectangle {
+            Layout.preferredWidth: 224
+            Layout.fillHeight: true
+            color: window.cSidebar
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1
+                color: "#17212b"
+            }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.bottomMargin: 22
+                    spacing: 10
+                    Rectangle {
+                        width: 4
+                        height: 38
+                        radius: 2
+                        color: window.cAccent
+                    }
+                    ColumnLayout {
+                        spacing: 1
+                        Text {
+                            text: "DRIVE-SIGHT"
+                            color: "#f1f6fb"
+                            font.pixelSize: 17
+                            font.bold: true
+                            font.letterSpacing: 1.6
+                        }
+                        Text {
+                            text: "SIM TRACKING SYSTEM"
+                            color: "#6e8297"
+                            font.pixelSize: 9
+                            font.letterSpacing: 1.4
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: window.navModel
+                    delegate: Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        radius: 4
+                        color: window.currentPage === index
+                               ? "#16283b"
+                               : (navMouse.containsMouse ? "#121b25" : "transparent")
+                        Rectangle {
+                            visible: window.currentPage === index
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 20
+                            radius: 1.5
+                            color: window.cAccent
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 13
+                            anchors.rightMargin: 10
+                            spacing: 11
+                            Text {
+                                text: modelData.tag
+                                color: window.currentPage === index ? "#67b8ff" : "#50657b"
+                                font.pixelSize: 10
+                                font.family: "monospace"
+                            }
+                            Text {
+                                text: modelData.title
+                                color: window.currentPage === index ? "#eef5fc" : "#a9b8c9"
+                                font.pixelSize: 13
+                                font.weight: window.currentPage === index ? Font.DemiBold : Font.Normal
+                                Layout.fillWidth: true
+                            }
+                        }
+                        MouseArea {
+                            id: navMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: window.currentPage = index
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: "#19242f"
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 3
+                    Text {
+                        text: "LOCAL PROCESSING"
+                        color: "#6d8297"
+                        font.pixelSize: 9
+                        font.letterSpacing: 1.2
+                    }
+                    Text {
+                        text: "Video never leaves this PC."
+                        color: "#4e6276"
+                        font.pixelSize: 10
+                    }
+                }
+            }
+        }
+
+        // -----------------------------------------------------------------
+        // Main area
+        // -----------------------------------------------------------------
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 60
+                color: "#0c1016"
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: "#1a2531"
+                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 22
+                    anchors.rightMargin: 22
+                    spacing: 12
+                    Text {
+                        text: window.navModel[window.currentPage].title
+                        color: "#f0f5fb"
+                        font.pixelSize: 19
+                        font.weight: Font.DemiBold
+                    }
+                    Item { Layout.fillWidth: true }
+                    Rectangle {
+                        implicitWidth: statusRow.implicitWidth + 20
+                        implicitHeight: 26
+                        radius: 13
+                        color: "#121b24"
+                        border.color: "#223244"
+                        border.width: 1
+                        RowLayout {
+                            id: statusRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Rectangle {
+                                width: 7
+                                height: 7
+                                radius: 3.5
+                                color: app.tracking
+                                       ? (app.cameraConnected ? (app.faceFound ? window.cSuccess : window.cWarn)
+                                                              : window.cDanger)
+                                       : "#5d7084"
+                            }
+                            Text {
+                                text: app.status
+                                color: "#c8d5e3"
+                                font.pixelSize: 11
+                                font.letterSpacing: 0.3
+                            }
+                        }
+                    }
+                    Text {
+                        text: "v" + app.version
+                        color: "#566a7f"
+                        font.pixelSize: 11
+                        font.family: "monospace"
+                    }
+                }
+            }
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: window.currentPage
+
+                // =========================================================
+                // 01 Dashboard
+                // =========================================================
+                Item {
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 14
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumWidth: 560
+                                Layout.preferredWidth: 860
+                                spacing: 14
+
+                                Panel {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    Layout.minimumHeight: 340
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 10
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 9
+                                            Rectangle {
+                                                width: 6
+                                                height: 6
+                                                radius: 3
+                                                color: app.hasPreview ? window.cSuccess : "#5a6d81"
+                                            }
+                                            Text {
+                                                text: "LIVE CAMERA"
+                                                color: "#a9b9ca"
+                                                font.pixelSize: 11
+                                                font.bold: true
+                                                font.letterSpacing: 1.1
+                                            }
+                                            Text {
+                                                text: app.hasPreview ? "ACTIVE" : "RELEASED"
+                                                color: app.hasPreview ? "#6dcba4" : "#65798d"
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 0.9
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Text {
+                                                visible: app.tracking
+                                                text: app.cameras.length > 0 && app.cameraSelection >= 0
+                                                      ? app.cameras[app.cameraSelection] : "Camera"
+                                                color: "#8094a9"
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                                Layout.maximumWidth: 230
+                                            }
+                                            DsCombo {
+                                                Layout.preferredWidth: 220
+                                                visible: !app.tracking
+                                                enabled: app.cameras.length > 0
+                                                optionModel: app.cameras.length > 0 ? app.cameras : ["No camera detected"]
+                                                currentIndex: app.cameras.length > 0 ? app.cameraSelection : 0
+                                                onActivated: app.cameraSelection = currentIndex
+                                            }
+                                            DsButton {
+                                                text: app.tracking ? "STOP TRACKING" : "START TRACKING"
+                                                primary: !app.tracking
+                                                dangerStyle: app.tracking
+                                                onClicked: app.tracking ? app.stopTracking() : app.startTracking()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            color: "#06090c"
+                                            border.color: "#1c2835"
+                                            border.width: 1
+                                            radius: 4
+                                            clip: true
+
+                                            Image {
+                                                anchors.fill: parent
+                                                anchors.margins: 2
+                                                fillMode: Image.PreserveAspectFit
+                                                asynchronous: true
+                                                cache: false
+                                                source: app.hasPreview ? "image://frame/" + app.previewRevision : ""
+                                                visible: app.hasPreview
+                                            }
+
+                                            ColumnLayout {
+                                                anchors.centerIn: parent
+                                                visible: !app.hasPreview
+                                                spacing: 9
+                                                width: Math.min(parent.width - 60, 560)
+                                                Text {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    text: app.tracking ? app.status : "Camera capture is stopped"
+                                                    color: "#c6d4e3"
+                                                    font.pixelSize: 16
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: app.lastError.length > 0
+                                                          ? app.lastError
+                                                          : (app.tracking
+                                                             ? "Waiting for the first processed frame."
+                                                             : "Select a webcam and start tracking. Video is processed locally and is not recorded.")
+                                                    color: app.lastError.length > 0 ? window.cWarn : "#74889d"
+                                                    font.pixelSize: 12
+                                                    wrapMode: Text.WordWrap
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                }
+                                                Text {
+                                                    visible: app.lastError.length > 0 && !app.tracking
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    text: "Open the Camera page to refresh devices."
+                                                    color: "#61768c"
+                                                    font.pixelSize: 11
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: app.hasPreview
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.margins: 10
+                                                width: liveRow.implicitWidth + 16
+                                                height: 23
+                                                radius: 3
+                                                color: "#cc090d12"
+                                                border.color: "#263748"
+                                                border.width: 1
+                                                RowLayout {
+                                                    id: liveRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 6
+                                                    Rectangle {
+                                                        width: 6
+                                                        height: 6
+                                                        radius: 3
+                                                        color: window.cSuccess
+                                                    }
+                                                    Text {
+                                                        text: "LIVE / " + (app.mirrorPreview ? "MIRRORED" : "UNMIRRORED")
+                                                        color: "#b9c9da"
+                                                        font.pixelSize: 9
+                                                        font.letterSpacing: 0.8
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Panel {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 100
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 15
+                                        spacing: 14
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 110
+                                            Layout.maximumWidth: 180
+                                            spacing: 3
+                                            Text {
+                                                text: "TRACKING CONFIDENCE"
+                                                color: "#73869a"
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 0.9
+                                            }
+                                            Text {
+                                                text: app.faceFound
+                                                      ? Math.round(app.confidence * 100) + "%"
+                                                      : "—"
+                                                color: "#edf4fb"
+                                                font.pixelSize: 22
+                                                font.family: "monospace"
+                                            }
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                height: 3
+                                                radius: 1.5
+                                                color: "#1a2836"
+                                                Rectangle {
+                                                    width: parent.width * window.clampValue(app.confidence, 0, 1)
+                                                    height: parent.height
+                                                    radius: 1.5
+                                                    color: app.confidence > 0.6 ? window.cAccent
+                                                           : (app.confidence > 0.3 ? window.cWarn : window.cDanger)
+                                                }
+                                            }
+                                        }
+                                        Rectangle { width: 1; Layout.fillHeight: true; color: "#1d2a37" }
+                                        MetricBlock { label: "CAPTURE FPS"; value: app.captureFps.toFixed(1); unit: "fps" }
+                                        Rectangle { width: 1; Layout.fillHeight: true; color: "#1d2a37" }
+                                        MetricBlock { label: "PROCESS FPS"; value: app.processingFps.toFixed(1); unit: "fps" }
+                                        Rectangle { width: 1; Layout.fillHeight: true; color: "#1d2a37" }
+                                        MetricBlock { label: "LATENCY"; value: app.latencyMs.toFixed(1); unit: "ms" }
+                                        Rectangle { width: 1; Layout.fillHeight: true; color: "#1d2a37" }
+                                        MetricBlock { label: "INFERENCE"; value: app.inferenceMs.toFixed(1); unit: "ms" }
+                                        Rectangle { width: 1; Layout.fillHeight: true; color: "#1d2a37" }
+                                        MetricBlock { label: "DROPPED"; value: app.droppedFrames.toFixed(0); unit: "frames" }
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.preferredWidth: 350
+                                Layout.maximumWidth: 350
+                                Layout.minimumWidth: 350
+                                Layout.fillHeight: true
+                                spacing: 14
+
+                                Panel {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 310
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 6
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                text: "HEAD ORIENTATION"
+                                                color: "#a9b9ca"
+                                                font.pixelSize: 11
+                                                font.bold: true
+                                                font.letterSpacing: 1.1
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Text {
+                                                text: app.faceFound ? "FACE LOCKED" : "NO FACE"
+                                                color: app.faceFound ? "#6dcba4" : "#6b7e92"
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 0.8
+                                            }
+                                        }
+                                        Canvas {
+                                            id: headCanvas
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            antialiasing: true
+                                            renderStrategy: Canvas.Cooperative
+                                            onPaint: window.paintHead(headCanvas)
+                                            onWidthChanged: requestPaint()
+                                            onHeightChanged: requestPaint()
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 10
+                                            Text { text: "YAW " + app.yawDeg.toFixed(1) + "°"; color: "#c5d3e2"; font.pixelSize: 11; font.family: "monospace"; Layout.fillWidth: true }
+                                            Text { text: "PITCH " + app.pitchDeg.toFixed(1) + "°"; color: "#c5d3e2"; font.pixelSize: 11; font.family: "monospace"; Layout.fillWidth: true }
+                                            Text { text: "ROLL " + app.rollDeg.toFixed(1) + "°"; color: "#c5d3e2"; font.pixelSize: 11; font.family: "monospace"; Layout.fillWidth: true }
+                                        }
+                                    }
+                                }
+
+                                Panel {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 9
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                text: "SIX-AXIS OUTPUT"
+                                                color: "#a9b9ca"
+                                                font.pixelSize: 11
+                                                font.bold: true
+                                                font.letterSpacing: 1.1
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Text {
+                                                text: app.headCalibrated ? "CALIBRATED" : "UNCALIBRATED"
+                                                color: app.headCalibrated ? "#6dcba4" : window.cWarn
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 0.8
+                                            }
+                                        }
+                                        AxisReadout { label: "YAW"; value: app.yawDeg; range: 75 }
+                                        AxisReadout { label: "PITCH"; value: app.pitchDeg; range: 60 }
+                                        AxisReadout { label: "ROLL"; value: app.rollDeg; range: 45 }
+                                        AxisReadout { label: "X / SURGE"; value: app.xMm; unit: " mm"; range: 80; decimals: 1 }
+                                        AxisReadout { label: "Y / SWAY"; value: app.yMm; unit: " mm"; range: 60; decimals: 1 }
+                                        AxisReadout { label: "Z / FORWARD"; value: app.zMm; unit: " mm"; range: 100; decimals: 1 }
+                                    }
+                                }
+
+                                Panel {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 92
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 14
+                                        spacing: 5
+                                        DataRow { label: "TRACKING MODE"; value: "Head only (6-DoF)"; valueColor: "#cfe0f1" }
+                                        DataRow { label: "GAME PROFILE"; value: "None (Phase 3)"; valueColor: "#8296ab" }
+                                        DataRow {
+                                            label: "GAME OUTPUT"
+                                            value: app.outputStatus
+                                            valueColor: app.outputMode === "Off" ? "#7e91a5" : "#67b8ff"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 02 Head Tracking
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.preferredWidth: 480
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 9
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: "RESPONSE SHAPING"
+                                        color: "#a9b9ca"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        font.letterSpacing: 1.1
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    DsButton {
+                                        text: "RESET DEFAULTS"
+                                        implicitHeight: 28
+                                        font.pixelSize: 10
+                                        onClicked: app.resetHeadSettings()
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Changes apply to the live tracking engine immediately."
+                                    color: "#72869b"
+                                    font.pixelSize: 11
+                                    Layout.bottomMargin: 2
+                                }
+                                DsSlider {
+                                    label: "SMOOTHING"
+                                    currentValue: app.smoothing
+                                    from: 0
+                                    to: 1
+                                    stepSize: 0.01
+                                    decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.smoothing = value }
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                                Text {
+                                    text: "ROTATION SENSITIVITY"
+                                    color: "#6f8499"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 0.9
+                                }
+                                DsSlider {
+                                    label: "YAW SENSITIVITY"
+                                    unit: "x"
+                                    currentValue: app.yawSensitivity
+                                    from: 0.2; to: 3.0; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.yawSensitivity = value }
+                                }
+                                DsSlider {
+                                    label: "PITCH SENSITIVITY"
+                                    unit: "x"
+                                    currentValue: app.pitchSensitivity
+                                    from: 0.2; to: 3.0; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.pitchSensitivity = value }
+                                }
+                                DsSlider {
+                                    label: "ROLL SENSITIVITY"
+                                    unit: "x"
+                                    currentValue: app.rollSensitivity
+                                    from: 0.2; to: 3.0; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.rollSensitivity = value }
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                                Text {
+                                    text: "ROTATION DEADZONE"
+                                    color: "#6f8499"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 0.9
+                                }
+                                DsSlider {
+                                    label: "YAW DEADZONE"
+                                    unit: "°"
+                                    currentValue: app.yawDeadzone
+                                    from: 0; to: 5; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.yawDeadzone = value }
+                                }
+                                DsSlider {
+                                    label: "PITCH DEADZONE"
+                                    unit: "°"
+                                    currentValue: app.pitchDeadzone
+                                    from: 0; to: 5; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.pitchDeadzone = value }
+                                }
+                                DsSlider {
+                                    label: "ROLL DEADZONE"
+                                    unit: "°"
+                                    currentValue: app.rollDeadzone
+                                    from: 0; to: 5; stepSize: 0.05; decimals: 2
+                                    Layout.fillWidth: true
+                                    onValueEdited: function(value) { app.rollDeadzone = value }
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 380
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 10
+                                Text {
+                                    text: "AXIS POLARITY"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 24
+                                    DsCheck {
+                                        Layout.fillWidth: true
+                                        label: "Invert yaw"
+                                        checked: app.invertYaw
+                                        onToggledByUser: function(value) { app.invertYaw = value }
+                                    }
+                                    DsCheck {
+                                        Layout.fillWidth: true
+                                        label: "Invert pitch"
+                                        checked: app.invertPitch
+                                        onToggledByUser: function(value) { app.invertPitch = value }
+                                    }
+                                    DsCheck {
+                                        Layout.fillWidth: true
+                                        label: "Invert roll"
+                                        checked: app.invertRoll
+                                        onToggledByUser: function(value) { app.invertRoll = value }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Canonical output is positive for right yaw, upward pitch, right head tilt, right translation, upward translation, and forward translation."
+                                    color: "#758a9f"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: "LIVE POSE"
+                                        color: "#a9b9ca"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        font.letterSpacing: 1.1
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Text { text: "RAW"; color: "#70849a"; font.pixelSize: 10; font.letterSpacing: 0.8; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                                    Text { text: "OUTPUT"; color: "#8fbde8"; font.pixelSize: 10; font.letterSpacing: 0.8; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                }
+                                PoseCompareRow { label: "YAW"; raw: app.rawYawDeg; output: app.yawDeg }
+                                PoseCompareRow { label: "PITCH"; raw: app.rawPitchDeg; output: app.pitchDeg }
+                                PoseCompareRow { label: "ROLL"; raw: app.rawRollDeg; output: app.rollDeg }
+                                PoseCompareRow { label: "X"; raw: app.rawXMm; output: app.xMm; unit: " mm" }
+                                PoseCompareRow { label: "Y"; raw: app.rawYMm; output: app.yMm; unit: " mm" }
+                                PoseCompareRow { label: "Z"; raw: app.rawZMm; output: app.zMm; unit: " mm" }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    DsButton {
+                                        text: app.recenterPending ? "RECENTERING..." : "SET NEUTRAL POSITION"
+                                        primary: true
+                                        enabled: app.tracking && !app.recenterPending
+                                        onClicked: app.recenter()
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: app.calibrationMessage.length > 0
+                                              ? app.calibrationMessage
+                                              : (app.headCalibrated ? "Neutral reference is active."
+                                                                    : "No neutral reference stored for this session.")
+                                        color: app.calibrationMessage.length > 0 ? "#9ebbd8" : "#71859a"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Translation sensitivity, movement limits, and graphical response curves are supported by the core pipeline. Their dedicated editor and persistence controls are planned for a later step."
+                                    color: "#5f7388"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 03 Eye Tracking
+                // =========================================================
+                Item {
+                    Panel {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 80, 680)
+                            spacing: 12
+                            Rectangle {
+                                width: 34; height: 3; radius: 1.5; color: window.cAccent
+                                Layout.alignment: Qt.AlignHCenter
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "EYE TRACKING IS NOT IN THIS BUILD"
+                                color: "#d9e5f1"
+                                font.pixelSize: 17
+                                font.bold: true
+                                font.letterSpacing: 0.8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Drive-Sight 0.1 implements genuine 6-DoF head tracking. Eye and iris estimation, multi-point screen calibration, blink suppression, and combined eye/head blending are Phase 4 work. No eye controls or simulated gaze values are shown here."
+                                color: "#8296ab"
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                                lineHeight: 1.2
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 04 Calibration
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 440
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 12
+                                Text {
+                                    text: "NEUTRAL HEAD CALIBRATION"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "This session calibrates the neutral head pose. Neutral capture sets the zero point for yaw, pitch, roll, and translation."
+                                    color: "#8094a9"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                                Repeater {
+                                    model: [
+                                        { n: "01", t: "Position the camera near screen height, facing you with your whole face in view." },
+                                        { n: "02", t: "Start tracking and check that the face overlay stays stable." },
+                                        { n: "03", t: "Sit naturally in your driving position and look straight at the screen center." },
+                                        { n: "04", t: "Press Set neutral position. Keep your head still until the status confirms." },
+                                        { n: "05", t: "Check that yaw, pitch, roll, and translation read close to zero while looking forward." }
+                                    ]
+                                    delegate: RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        Text {
+                                            text: modelData.n
+                                            color: "#67b8ff"
+                                            font.pixelSize: 11
+                                            font.family: "monospace"
+                                            Layout.alignment: Qt.AlignTop
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.t
+                                            color: "#b6c5d5"
+                                            font.pixelSize: 12
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+                                Item { Layout.fillHeight: true }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: "#1d2a37"
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    DsButton {
+                                        text: app.recenterPending ? "CAPTURING NEUTRAL..." : "SET NEUTRAL POSITION"
+                                        primary: true
+                                        enabled: app.tracking && !app.recenterPending
+                                        onClicked: app.recenter()
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: !app.tracking
+                                              ? "Start tracking from the Dashboard first."
+                                              : (app.calibrationMessage.length > 0
+                                                 ? app.calibrationMessage
+                                                 : (app.headCalibrated
+                                                    ? "Calibration saved for this session."
+                                                    : "No neutral reference stored for this session."))
+                                        color: app.headCalibrated ? "#7fd4af" : "#8498ad"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+                        }
+
+                        Panel {
+                            Layout.preferredWidth: 400
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 9
+                                Text {
+                                    text: "CALIBRATION CHECKS"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DataRow {
+                                    label: "TRACKING STATE"
+                                    value: app.tracking ? app.status : "Stopped"
+                                    valueColor: app.tracking ? "#cfe0f1" : "#7a8da1"
+                                }
+                                DataRow {
+                                    label: "FACE VISIBLE"
+                                    value: app.faceFound ? "Yes" : "No"
+                                    valueColor: app.faceFound ? "#6dcba4" : window.cWarn
+                                }
+                                DataRow {
+                                    label: "NEUTRAL REFERENCE"
+                                    value: app.headCalibrated ? "Captured" : "Not set"
+                                    valueColor: app.headCalibrated ? "#6dcba4" : window.cWarn
+                                }
+                                DataRow {
+                                    label: "POSE CONFIDENCE"
+                                    value: app.faceFound ? Math.round(app.confidence * 100) + "%" : "—"
+                                }
+                                DataRow {
+                                    label: "REPROJECTION ERROR"
+                                    value: app.faceFound ? app.reprojectionErrorPx.toFixed(2) + " px" : "—"
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
+                                Text {
+                                    text: "LIVE ORIENTATION"
+                                    color: "#6f8499"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 0.9
+                                }
+                                DataRow { label: "YAW / PITCH / ROLL"; value: app.yawDeg.toFixed(2) + "° / " + app.pitchDeg.toFixed(2) + "° / " + app.rollDeg.toFixed(2) + "°" }
+                                DataRow { label: "X / Y / Z"; value: app.xMm.toFixed(1) + " / " + app.yMm.toFixed(1) + " / " + app.zMm.toFixed(1) + " mm" }
+                                Item { Layout.fillHeight: true }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    color: "#0d141b"
+                                    border.color: "#1d2a37"
+                                    radius: 4
+                                    implicitHeight: eyeNote.implicitHeight + 24
+                                    Text {
+                                        id: eyeNote
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+                                        text: "Eye / gaze calibration is not available yet. It needs the Phase 4 eye landmark and screen mapping pipeline. Calibration profiles will be stored locally and can be recalibrated at any time."
+                                        color: "#6e8297"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 05 Response Curves
+                // =========================================================
+                Item {
+                    Panel {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 80, 700)
+                            spacing: 12
+                            Rectangle {
+                                width: 34; height: 3; radius: 1.5; color: window.cAccent
+                                Layout.alignment: Qt.AlignHCenter
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "INTERACTIVE CURVE EDITOR PENDING"
+                                color: "#d9e5f1"
+                                font.pixelSize: 17
+                                font.bold: true
+                                font.letterSpacing: 0.8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "The tracking core already evaluates monotone cubic response curves per axis, and the recentered output uses them. A graphical editor for adding, dragging, resetting, copying, and saving curves is not connected to the interface yet."
+                                color: "#8296ab"
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                                lineHeight: 1.2
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 06 Game Profiles
+                // =========================================================
+                Item {
+                    Panel {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 80, 700)
+                            spacing: 12
+                            Rectangle {
+                                width: 34; height: 3; radius: 1.5; color: window.cAccent
+                                Layout.alignment: Qt.AlignHCenter
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "GAME PROFILES ARE PHASE 3 WORK"
+                                color: "#d9e5f1"
+                                font.pixelSize: 17
+                                font.bold: true
+                                font.letterSpacing: 0.8
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "OpenTrack-compatible UDP output is implemented and validated by serialization tests. Shared-memory game adapters, executable detection, automatic profile switching, and default simulator profiles are not implemented yet. No compatibility is claimed without an in-game test."
+                                color: "#8296ab"
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                                lineHeight: 1.2
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "See COMPATIBILITY.md for the researched protocol support and unverified status of each target game."
+                                color: "#5f7388"
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 07 Camera
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 480
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 12
+                                Text {
+                                    text: "CAMERA DEVICE"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "Input"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 110 }
+                                    DsCombo {
+                                        Layout.fillWidth: true
+                                        enabled: app.cameras.length > 0
+                                        optionModel: app.cameras.length > 0 ? app.cameras : ["No camera detected"]
+                                        currentIndex: app.cameras.length > 0 ? app.cameraSelection : 0
+                                        onActivated: app.cameraSelection = currentIndex
+                                    }
+                                    DsButton {
+                                        text: "REFRESH"
+                                        onClicked: app.refreshCameras()
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "Resolution"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 110 }
+                                    DsCombo {
+                                        Layout.fillWidth: true
+                                        optionModel: app.resolutionLabels
+                                        currentIndex: app.resolutionIndex
+                                        onActivated: app.resolutionIndex = currentIndex
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "Frame rate"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 110 }
+                                    DsCombo {
+                                        Layout.fillWidth: true
+                                        optionModel: app.fpsLabels
+                                        currentIndex: app.fpsIndex
+                                        onActivated: app.fpsIndex = currentIndex
+                                    }
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
+                                DataRow { label: "NEGOTIATED FORMAT"; value: app.actualFormatText }
+                                DataRow { label: "CAPTURE BACKEND"; value: app.cameraBackend }
+                                DataRow { label: "CONNECTION"; value: app.tracking ? (app.cameraConnected ? "Connected" : "Reconnecting...") : "Released"; valueColor: app.tracking && !app.cameraConnected ? window.cWarn : "#cfddec" }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 6
+                                    spacing: 10
+                                    DsButton {
+                                        text: app.tracking ? "STOP TRACKING" : "START TRACKING"
+                                        primary: !app.tracking
+                                        dangerStyle: app.tracking
+                                        enabled: app.hasCamera || app.tracking
+                                        onClicked: app.tracking ? app.stopTracking() : app.startTracking()
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Changing input, resolution, or frame rate restarts tracking and clears the current neutral calibration."
+                                        color: "#677c91"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+
+                        Panel {
+                            Layout.preferredWidth: 400
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 10
+                                Text {
+                                    text: "CAMERA GUIDANCE"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Use a camera that supports 720p at 30 FPS. 1080p at 30 or 60 FPS is requested when selected; the negotiated format above shows what the driver actually delivered."
+                                    color: "#93a7bc"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
+                                Text { text: "POSITIONING CHECKLIST"; color: "#6f8499"; font.pixelSize: 10; font.letterSpacing: 0.9 }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Mount the webcam at or near screen height.\nFace the camera with your entire face in frame.\nAvoid strong light directly behind your head.\nKeep the camera unobstructed and seated at a comfortable distance.\nGlasses are supported, but avoid strong reflections."
+                                    color: "#a6b7c9"
+                                    font.pixelSize: 12
+                                    lineHeight: 1.35
+                                    wrapMode: Text.WordWrap
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
+                                Text { text: "DRIVER CONTROLS"; color: "#6f8499"; font.pixelSize: 10; font.letterSpacing: 0.9 }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Exposure, brightness, and contrast controls are not implemented in this build. The camera preview is mirrored by default and can be changed in Settings."
+                                    color: "#7f93a7"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 08 Settings
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 460
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 11
+                                Text {
+                                    text: "PREVIEW & OUTPUT"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DsCheck {
+                                    Layout.fillWidth: true
+                                    label: "Show facial landmarks and face box in the preview"
+                                    checked: app.landmarksVisible
+                                    onToggledByUser: function(value) { app.landmarksVisible = value }
+                                }
+                                DsCheck {
+                                    Layout.fillWidth: true
+                                    label: "Mirror the camera preview"
+                                    checked: app.mirrorPreview
+                                    onToggledByUser: function(value) { app.mirrorPreview = value }
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "Output protocol"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 150 }
+                                    DsCombo {
+                                        Layout.fillWidth: true
+                                        optionModel: app.outputModes
+                                        currentIndex: app.outputModes.indexOf(app.outputMode)
+                                        onActivated: app.outputMode = app.outputModes[currentIndex]
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "UDP destination port"; color: "#b6c5d5"; font.pixelSize: 12; Layout.preferredWidth: 150 }
+                                    TextField {
+                                        id: portField
+                                        Layout.preferredWidth: 140
+                                        implicitHeight: 34
+                                        text: app.outputPort
+                                        color: "#e8eef5"
+                                        font.pixelSize: 12
+                                        font.family: "monospace"
+                                        validator: IntValidator { bottom: 1; top: 65535 }
+                                        background: Rectangle { radius: 4; color: "#131c26"; border.color: activeFocus ? "#355b82" : "#263648" }
+                                        onEditingFinished: {
+                                            var parsed = parseInt(text);
+                                            if (!isNaN(parsed)) {
+                                                app.outputPort = parsed;
+                                            }
+                                            text = app.outputPort;
+                                        }
+                                    }
+                                    Text {
+                                        text: "UDP sends to 127.0.0.1" + ":" + app.outputPort
+                                        color: "#71859a"
+                                        font.pixelSize: 11
+                                    }
+                                }
+                                DataRow {
+                                    label: "OUTPUT STATUS"
+                                    value: app.outputStatus
+                                    valueColor: app.outputMode === "Off" ? "#7e91a5" : "#67b8ff"
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "OpenTrack UDP sends six little-endian float64 values every processed frame: X, Y, Z in centimetres, then yaw, pitch, and roll in degrees. Changing output settings restarts an active engine."
+                                    color: "#6c8196"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+
+                        Panel {
+                            Layout.preferredWidth: 390
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 10
+                                Text {
+                                    text: "LOCAL DATA & PRIVACY"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DataRow { label: "SETTINGS STORAGE"; value: "Local QSettings store" }
+                                DataRow { label: "VIDEO UPLOAD"; value: "None" }
+                                DataRow { label: "CLOUD INFERENCE"; value: "None" }
+                                DataRow { label: "ACCOUNT REQUIRED"; value: "No" }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Drive-Sight processes frames locally. Stopping tracking releases the camera. No camera recording is saved by default, and no telemetry or advertising is included."
+                                    color: "#7f93a7"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
+                                Text {
+                                    text: "ACTIVE MODEL"
+                                    color: "#6f8499"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 0.9
+                                }
+                                Text {
+                                    text: app.modelName
+                                    color: "#cfdce9"
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Face geometry is estimated with OpenCV solvePnP and a generic five-point face model. Per-camera intrinsic calibration is planned."
+                                    color: "#6c8196"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 09 Diagnostics
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 440
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 8
+                                Text {
+                                    text: "LIVE PERFORMANCE"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DataRow { label: "TRACKING STATUS"; value: app.status }
+                                DataRow { label: "FACE DETECTED"; value: app.faceFound ? "Yes" : "No"; valueColor: app.faceFound ? "#6dcba4" : "#f5b455" }
+                                DataRow { label: "TRACKING CONFIDENCE"; value: app.faceFound ? Math.round(app.confidence * 100) + "%" : "—" }
+                                DataRow { label: "REPROJECTION ERROR"; value: app.faceFound ? app.reprojectionErrorPx.toFixed(2) + " px" : "—" }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                                DataRow { label: "CAPTURE FPS"; value: app.captureFps.toFixed(2) + " fps" }
+                                DataRow { label: "PROCESSING FPS"; value: app.processingFps.toFixed(2) + " fps" }
+                                DataRow { label: "INFERENCE TIME"; value: app.inferenceMs.toFixed(2) + " ms (EMA)" }
+                                DataRow { label: "PROCESSING TIME"; value: app.processingMs.toFixed(2) + " ms (EMA)" }
+                                DataRow { label: "END-TO-END LATENCY"; value: app.latencyMs.toFixed(2) + " ms (EMA)" }
+                                DataRow { label: "CAPTURED FRAMES"; value: app.capturedFrames.toFixed(0) }
+                                DataRow { label: "PROCESSED FRAMES"; value: app.processedFrames.toFixed(0) }
+                                DataRow { label: "DROPPED FRAMES"; value: app.droppedFrames.toFixed(0); valueColor: app.droppedFrames > 0 ? "#f5b455" : "#e8eef5" }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+
+                        Panel {
+                            Layout.preferredWidth: 410
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 8
+                                Text {
+                                    text: "PIPELINE & VALIDATION"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DataRow { label: "VISION BACKEND"; value: app.backendInfo; labelWidth: 128 }
+                                DataRow { label: "CAMERA BACKEND"; value: app.cameraBackend; labelWidth: 128 }
+                                DataRow { label: "NEGOTIATED FORMAT"; value: app.actualFormatText; labelWidth: 128 }
+                                DataRow { label: "OUTPUT"; value: app.outputStatus; labelWidth: 128 }
+                                DataRow { label: "NEUTRAL STATE"; value: app.headCalibrated ? "Captured" : "Not set"; labelWidth: 128 }
+                                DataRow { label: "LAST ERROR"; value: app.lastError.length > 0 ? app.lastError : "None"; valueColor: app.lastError.length > 0 ? "#f5b455" : "#7f93a7"; labelWidth: 128 }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                                Text {
+                                    text: "UDP RECEIVER"
+                                    color: "#6f8499"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 0.9
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "drive_sight_udp_receiver --port " + app.outputPort + " --count 10 --timeout 5"
+                                    color: "#9ec5ea"
+                                    font.pixelSize: 11
+                                    font.family: "monospace"
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "The receiver prints x, y, z (cm) and yaw, pitch, roll (degrees) from real output packets. It validates protocol data without a running game."
+                                    color: "#71859a"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Performance numbers come from the live processing loop. No estimated or synthetic values are shown."
+                                    color: "#5f7388"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 10 About
+                // =========================================================
+                Item {
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 14
+
+                        Panel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 440
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 10
+                                RowLayout {
+                                    spacing: 12
+                                    Rectangle { width: 4; height: 42; radius: 2; color: window.cAccent }
+                                    ColumnLayout {
+                                        spacing: 2
+                                        Text { text: "DRIVE-SIGHT"; color: "#f1f6fb"; font.pixelSize: 22; font.bold: true; font.letterSpacing: 1.8 }
+                                        Text { text: "Version " + app.version + " — Phase 1 foundation with working head tracking"; color: "#7f93a7"; font.pixelSize: 12 }
+                                    }
+                                }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835"; Layout.topMargin: 4; Layout.bottomMargin: 4 }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Drive-Sight is a native desktop eye and head tracking application for driving, racing, flight, and other compatible PC simulators. The current build focuses on genuine webcam-based 6-DoF head tracking. It needs only a standard webcam, processes video locally, and does not require special cameras, markers, or head-mounted hardware."
+                                    color: "#9eb0c3"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.3
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Implemented in this build: camera discovery and capture, live YuNet landmark inference, solvePnP head pose estimation, neutral calibration, smoothing, deadzone/inversion/sensitivity controls, confidence-aware loss recovery, real-time head visualization, and OpenTrack-compatible UDP output. See DEVELOPMENT_STATUS.md for verified and unverified items."
+                                    color: "#7f93a7"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.3
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Not implemented yet: eye/gaze tracking, combined eye/head tracking, interactive response curve editor, game profiles, native TrackIR/FreeTrack client adapters, global hotkeys, camera exposure controls, and installer packaging."
+                                    color: "#71859a"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.3
+                                }
+                                Item { Layout.fillHeight: true }
+                            }
+                        }
+
+                        Panel {
+                            Layout.preferredWidth: 400
+                            Layout.fillHeight: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 18
+                                spacing: 9
+                                Text {
+                                    text: "THIRD-PARTY NOTICES"
+                                    color: "#a9b9ca"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                }
+                                DataRow { label: "OpenCV 4.12"; value: "Apache-2.0" }
+                                DataRow { label: "Qt 6.8"; value: "LGPLv3 (dynamic linking)" }
+                                DataRow { label: "YuNet 2023mar model"; value: "MIT — Shiqi Yu" }
+                                DataRow { label: "Test portrait"; value: "CC BY 3.0 — Pete Souza" }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#1c2835" }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Full license texts and redistribution notes are in THIRD_PARTY_NOTICES.md and assets/models/LICENSE.yunet. Qt is loaded dynamically; users may replace Qt libraries under LGPLv3 terms."
+                                    color: "#7f93a7"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.3
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Drive-Sight does not upload camera frames, landmarks, or calibration data. It works offline after installation."
+                                    color: "#6f8499"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                                Text {
+                                    text: "Local-first tracking. Built with C++20, Qt Quick, and OpenCV."
+                                    color: "#50657b"
+                                    font.pixelSize: 11
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

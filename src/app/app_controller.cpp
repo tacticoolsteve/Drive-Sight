@@ -1,0 +1,631 @@
+#include "app_controller.hpp"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
+#include <QStringList>
+#include <QUrl>
+
+#include <opencv2/imgproc.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace {
+
+constexpr int kPreviewMaxWidth = 960;
+
+QString formatNumber(double value, int precision = 2) {
+    return QString::number(value, 'f', precision);
+}
+
+}  // namespace
+
+AppController::AppController(QObject* parent) : QObject(parent) {
+    engine_ = std::make_unique<drivesight::vision::TrackingEngine>();
+    loadSettings();
+    refreshCamerasInternal();
+
+    pollTimer_.setInterval(33);
+    connect(&pollTimer_, &QTimer::timeout, this, &AppController::pollEngine);
+    pollTimer_.start();
+}
+
+AppController::~AppController() {
+    pollTimer_.stop();
+    if (engine_) {
+        engine_->stop();
+    }
+}
+
+QString AppController::version() const {
+#ifdef DRIVESIGHT_VERSION
+    return QStringLiteral(DRIVESIGHT_VERSION);
+#else
+    return QStringLiteral("0.1.0");
+#endif
+}
+
+QString AppController::modelName() const {
+    return QStringLiteral("YuNet 2023mar (MIT)");
+}
+
+QStringList AppController::resolutionLabels() const {
+    return {QStringLiteral("1280 x 720  (720p)"), QStringLiteral("1920 x 1080  (1080p)")};
+}
+
+QStringList AppController::fpsLabels() const {
+    return {QStringLiteral("30 FPS"), QStringLiteral("60 FPS")};
+}
+
+QStringList AppController::outputModes() const {
+    return {QStringLiteral("Off"), QStringLiteral("OpenTrack UDP")};
+}
+
+bool AppController::hasCamera() const {
+    return !cameraDevices_.empty() && cameraSelection_ >= 0 &&
+           cameraSelection_ < static_cast<int>(cameraDevices_.size());
+}
+
+int AppController::cameraIndex() const {
+    if (!hasCamera()) {
+        return -1;
+    }
+    return cameraDevices_[static_cast<std::size_t>(cameraSelection_)].index;
+}
+
+drivesight::CameraFormat AppController::requestedFormat() const {
+    drivesight::CameraFormat format;
+    static constexpr int widths[] = {1280, 1920};
+    static constexpr int heights[] = {720, 1080};
+    static constexpr double fpsValues[] = {30.0, 60.0};
+    const int resolution = std::clamp(resolutionIndex_, 0, 1);
+    const int fps = std::clamp(fpsIndex_, 0, 1);
+    format.width = widths[resolution];
+    format.height = heights[resolution];
+    format.fps = fpsValues[fps];
+    return format;
+}
+
+QString AppController::resolveModelPath() const {
+#ifdef DRIVESIGHT_MODEL_PATH
+    const QString compiled = QString::fromUtf8(DRIVESIGHT_MODEL_PATH);
+    if (QFileInfo::exists(compiled)) {
+        return compiled;
+    }
+#endif
+    const QString relative = QStringLiteral("assets/models/face_detection_yunet_2023mar.onnx");
+    const QStringList candidates = {
+        QDir(QCoreApplication::applicationDirPath()).filePath(relative),
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../") + relative),
+        QDir::current().filePath(relative),
+    };
+    for (const QString& candidate : candidates) {
+        if (QFileInfo::exists(candidate)) {
+            return QDir::cleanPath(candidate);
+        }
+    }
+    return QDir::current().filePath(relative);
+}
+
+void AppController::loadSettings() {
+    QSettings settings;
+    savedCameraIndex_ = std::max(0, settings.value(QStringLiteral("camera/deviceIndex"), 0).toInt());
+    resolutionIndex_ = std::clamp(settings.value(QStringLiteral("camera/resolutionIndex"), 0).toInt(), 0, 1);
+    fpsIndex_ = std::clamp(settings.value(QStringLiteral("camera/fpsIndex"), 0).toInt(), 0, 1);
+    landmarksVisible_ = settings.value(QStringLiteral("preview/landmarks"), true).toBool();
+    mirrorPreview_ = settings.value(QStringLiteral("preview/mirror"), true).toBool();
+
+    outputMode_ = settings.value(QStringLiteral("output/mode"), QStringLiteral("Off")).toString();
+    if (!outputModes().contains(outputMode_)) {
+        outputMode_ = QStringLiteral("Off");
+    }
+    outputPort_ = std::clamp(settings.value(QStringLiteral("output/port"), 4242).toInt(), 1, 65535);
+
+    headSettings_.smoothing = std::clamp(settings.value(QStringLiteral("head/smoothing"), 0.55).toDouble(), 0.0, 1.0);
+    headSettings_.yaw.sensitivity = std::clamp(settings.value(QStringLiteral("head/yawSensitivity"), 1.0).toDouble(), 0.2, 3.0);
+    headSettings_.pitch.sensitivity = std::clamp(settings.value(QStringLiteral("head/pitchSensitivity"), 1.0).toDouble(), 0.2, 3.0);
+    headSettings_.roll.sensitivity = std::clamp(settings.value(QStringLiteral("head/rollSensitivity"), 1.0).toDouble(), 0.2, 3.0);
+    headSettings_.yaw.deadzone = std::clamp(settings.value(QStringLiteral("head/yawDeadzone"), headSettings_.yaw.deadzone).toDouble(), 0.0, 5.0);
+    headSettings_.pitch.deadzone = std::clamp(settings.value(QStringLiteral("head/pitchDeadzone"), headSettings_.pitch.deadzone).toDouble(), 0.0, 5.0);
+    headSettings_.roll.deadzone = std::clamp(settings.value(QStringLiteral("head/rollDeadzone"), headSettings_.roll.deadzone).toDouble(), 0.0, 5.0);
+    headSettings_.yaw.invert = settings.value(QStringLiteral("head/invertYaw"), false).toBool();
+    headSettings_.pitch.invert = settings.value(QStringLiteral("head/invertPitch"), false).toBool();
+    headSettings_.roll.invert = settings.value(QStringLiteral("head/invertRoll"), false).toBool();
+}
+
+void AppController::saveHeadSettings() {
+    QSettings settings;
+    settings.setValue(QStringLiteral("head/smoothing"), headSettings_.smoothing);
+    settings.setValue(QStringLiteral("head/yawSensitivity"), headSettings_.yaw.sensitivity);
+    settings.setValue(QStringLiteral("head/pitchSensitivity"), headSettings_.pitch.sensitivity);
+    settings.setValue(QStringLiteral("head/rollSensitivity"), headSettings_.roll.sensitivity);
+    settings.setValue(QStringLiteral("head/yawDeadzone"), headSettings_.yaw.deadzone);
+    settings.setValue(QStringLiteral("head/pitchDeadzone"), headSettings_.pitch.deadzone);
+    settings.setValue(QStringLiteral("head/rollDeadzone"), headSettings_.roll.deadzone);
+    settings.setValue(QStringLiteral("head/invertYaw"), headSettings_.yaw.invert);
+    settings.setValue(QStringLiteral("head/invertPitch"), headSettings_.pitch.invert);
+    settings.setValue(QStringLiteral("head/invertRoll"), headSettings_.roll.invert);
+}
+
+void AppController::refreshCamerasInternal() {
+    cameraDevices_ = drivesight::vision::TrackingEngine::enumerateCameras();
+    cameras_.clear();
+    for (const auto& device : cameraDevices_) {
+        cameras_.push_back(QStringLiteral("%1  [device %2]")
+                               .arg(QString::fromStdString(device.name))
+                               .arg(device.index));
+    }
+
+    if (cameraDevices_.empty()) {
+        cameraSelection_ = -1;
+        actualFormatText_ = "No camera";
+        cameraBackend_ = "Not connected";
+        return;
+    }
+
+    cameraSelection_ = 0;
+    for (std::size_t i = 0; i < cameraDevices_.size(); ++i) {
+        if (cameraDevices_[i].index == savedCameraIndex_) {
+            cameraSelection_ = static_cast<int>(i);
+            break;
+        }
+    }
+}
+
+void AppController::refreshCameras() {
+    if (tracking_) {
+        stopTracking();
+    }
+    refreshCamerasInternal();
+    emit stateChanged();
+    emit settingsChanged();
+}
+
+void AppController::setCameraSelection(int selection) {
+    if (selection < 0 || selection >= static_cast<int>(cameraDevices_.size()) || selection == cameraSelection_) {
+        return;
+    }
+    cameraSelection_ = selection;
+    savedCameraIndex_ = cameraDevices_[static_cast<std::size_t>(selection)].index;
+    QSettings settings;
+    settings.setValue(QStringLiteral("camera/deviceIndex"), savedCameraIndex_);
+    emit settingsChanged();
+    restartIfTracking();
+}
+
+void AppController::setResolutionIndex(int index) {
+    index = std::clamp(index, 0, 1);
+    if (index == resolutionIndex_) {
+        return;
+    }
+    resolutionIndex_ = index;
+    QSettings().setValue(QStringLiteral("camera/resolutionIndex"), resolutionIndex_);
+    emit settingsChanged();
+    restartIfTracking();
+}
+
+void AppController::setFpsIndex(int index) {
+    index = std::clamp(index, 0, 1);
+    if (index == fpsIndex_) {
+        return;
+    }
+    fpsIndex_ = index;
+    QSettings().setValue(QStringLiteral("camera/fpsIndex"), fpsIndex_);
+    emit settingsChanged();
+    restartIfTracking();
+}
+
+void AppController::setLandmarksVisible(bool visible) {
+    if (visible == landmarksVisible_) {
+        return;
+    }
+    landmarksVisible_ = visible;
+    QSettings().setValue(QStringLiteral("preview/landmarks"), landmarksVisible_);
+    if (engine_) {
+        engine_->updatePreviewOptions(landmarksVisible_, mirrorPreview_);
+    }
+    emit settingsChanged();
+}
+
+void AppController::setMirrorPreview(bool mirror) {
+    if (mirror == mirrorPreview_) {
+        return;
+    }
+    mirrorPreview_ = mirror;
+    QSettings().setValue(QStringLiteral("preview/mirror"), mirrorPreview_);
+    if (engine_) {
+        engine_->updatePreviewOptions(landmarksVisible_, mirrorPreview_);
+    }
+    emit settingsChanged();
+}
+
+void AppController::setOutputMode(const QString& mode) {
+    if (!outputModes().contains(mode) || mode == outputMode_) {
+        return;
+    }
+    outputMode_ = mode;
+    QSettings().setValue(QStringLiteral("output/mode"), outputMode_);
+    emit settingsChanged();
+    restartIfTracking();
+}
+
+void AppController::setOutputPort(int port) {
+    port = std::clamp(port, 1, 65535);
+    if (port == outputPort_) {
+        return;
+    }
+    outputPort_ = port;
+    QSettings().setValue(QStringLiteral("output/port"), outputPort_);
+    emit settingsChanged();
+    restartIfTracking();
+}
+
+void AppController::setSmoothing(double value) {
+    value = std::clamp(value, 0.0, 1.0);
+    if (std::abs(value - headSettings_.smoothing) < 1e-9) {
+        return;
+    }
+    headSettings_.smoothing = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setYawSensitivity(double value) {
+    value = std::clamp(value, 0.2, 3.0);
+    if (std::abs(value - headSettings_.yaw.sensitivity) < 1e-9) {
+        return;
+    }
+    headSettings_.yaw.sensitivity = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setPitchSensitivity(double value) {
+    value = std::clamp(value, 0.2, 3.0);
+    if (std::abs(value - headSettings_.pitch.sensitivity) < 1e-9) {
+        return;
+    }
+    headSettings_.pitch.sensitivity = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setRollSensitivity(double value) {
+    value = std::clamp(value, 0.2, 3.0);
+    if (std::abs(value - headSettings_.roll.sensitivity) < 1e-9) {
+        return;
+    }
+    headSettings_.roll.sensitivity = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setYawDeadzone(double value) {
+    value = std::clamp(value, 0.0, 5.0);
+    if (std::abs(value - headSettings_.yaw.deadzone) < 1e-9) {
+        return;
+    }
+    headSettings_.yaw.deadzone = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setPitchDeadzone(double value) {
+    value = std::clamp(value, 0.0, 5.0);
+    if (std::abs(value - headSettings_.pitch.deadzone) < 1e-9) {
+        return;
+    }
+    headSettings_.pitch.deadzone = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setRollDeadzone(double value) {
+    value = std::clamp(value, 0.0, 5.0);
+    if (std::abs(value - headSettings_.roll.deadzone) < 1e-9) {
+        return;
+    }
+    headSettings_.roll.deadzone = value;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setInvertYaw(bool invert) {
+    if (invert == headSettings_.yaw.invert) {
+        return;
+    }
+    headSettings_.yaw.invert = invert;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setInvertPitch(bool invert) {
+    if (invert == headSettings_.pitch.invert) {
+        return;
+    }
+    headSettings_.pitch.invert = invert;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::setInvertRoll(bool invert) {
+    if (invert == headSettings_.roll.invert) {
+        return;
+    }
+    headSettings_.roll.invert = invert;
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+void AppController::updateEngineHeadSettings() {
+    if (tracking_ && engine_) {
+        engine_->updateSettings(headSettings_);
+    }
+}
+
+void AppController::resetHeadSettings() {
+    headSettings_ = drivesight::HeadTrackingSettings{};
+    saveHeadSettings();
+    updateEngineHeadSettings();
+    emit settingsChanged();
+}
+
+drivesight::vision::EngineOptions AppController::buildEngineOptions() const {
+    drivesight::vision::EngineOptions options;
+    options.cameraIndex = cameraIndex();
+    options.format = requestedFormat();
+    options.modelPath = resolveModelPath().toStdString();
+    options.horizontalFovDeg = 60.0;
+    options.faceScoreThreshold = 0.6f;
+    options.drawLandmarks = landmarksVisible_;
+    options.mirrorPreview = mirrorPreview_;
+    options.outputProtocol = outputMode_ == QStringLiteral("OpenTrack UDP")
+                                 ? drivesight::OutputProtocol::OpenTrackUdp
+                                 : drivesight::OutputProtocol::Off;
+    options.outputHost = "127.0.0.1";
+    options.outputPort = static_cast<std::uint16_t>(outputPort_);
+    options.headSettings = headSettings_;
+    return options;
+}
+
+void AppController::startTracking() {
+    if (tracking_) {
+        return;
+    }
+    if (!hasCamera()) {
+        lastError_ = QStringLiteral("No camera detected. Connect a webcam and refresh the camera list.");
+        status_ = QStringLiteral("No camera available");
+        emit stateChanged();
+        return;
+    }
+
+    lastError_.clear();
+    calibrationMessage_.clear();
+    recenterPending_ = false;
+    lastSnapshotSequence_ = 0;
+    resetLiveReadings();
+
+    std::string error;
+    if (!engine_->start(buildEngineOptions(), &error)) {
+        tracking_ = false;
+        status_ = QStringLiteral("Could not start tracking");
+        lastError_ = QString::fromStdString(error);
+        emit stateChanged();
+        emit snapshotChanged();
+        return;
+    }
+
+    tracking_ = true;
+    status_ = QStringLiteral("Starting camera");
+    emit stateChanged();
+    pollEngine();
+}
+
+void AppController::stopTracking() {
+    if (!tracking_ && (!engine_ || !engine_->isRunning())) {
+        return;
+    }
+    if (engine_) {
+        engine_->stop();
+    }
+    tracking_ = false;
+    resetLiveReadings();
+    status_ = QStringLiteral("Stopped");
+    lastError_.clear();
+    calibrationMessage_.clear();
+    recenterPending_ = false;
+    actualFormatText_ = QStringLiteral("No camera");
+    cameraBackend_ = QStringLiteral("Not connected");
+    outputStatus_ = outputMode_ == QStringLiteral("Off")
+                        ? QStringLiteral("Off")
+                        : QStringLiteral("Stopped");
+    {
+        std::lock_guard<std::mutex> lock(previewMutex_);
+        previewImage_ = {};
+    }
+    hasPreview_ = false;
+    ++previewRevision_;
+    emit previewChanged();
+    emit snapshotChanged();
+    emit stateChanged();
+}
+
+void AppController::resetLiveReadings() {
+    cameraConnected_ = false;
+    faceFound_ = false;
+    headCalibrated_ = false;
+    reacquiring_ = false;
+    everTracked_ = false;
+    confidence_ = 0.0;
+    yawDeg_ = pitchDeg_ = rollDeg_ = 0.0;
+    xMm_ = yMm_ = zMm_ = 0.0;
+    rawYawDeg_ = rawPitchDeg_ = rawRollDeg_ = 0.0;
+    rawXMm_ = rawYMm_ = rawZMm_ = 0.0;
+    reprojectionErrorPx_ = 0.0;
+    captureFps_ = processingFps_ = 0.0;
+    inferenceMs_ = processingMs_ = latencyMs_ = 0.0;
+    droppedFrames_ = capturedFrames_ = processedFrames_ = 0.0;
+}
+
+void AppController::restartIfTracking() {
+    if (!tracking_) {
+        return;
+    }
+    stopTracking();
+    startTracking();
+}
+
+void AppController::recenter() {
+    if (!tracking_) {
+        calibrationMessage_ = QStringLiteral("Start tracking before calibrating the neutral position.");
+        emit stateChanged();
+        return;
+    }
+    recenterPending_ = true;
+    recenterBaseline_ = 0;
+    // Read the current baseline so the completion signal is unambiguous.
+    if (engine_) {
+        const auto snapshot = engine_->snapshot();
+        recenterBaseline_ = snapshot.recenterCount;
+        engine_->requestRecenter();
+    }
+    calibrationMessage_ = QStringLiteral("Look straight at the screen and hold still. Capturing neutral pose...");
+    emit stateChanged();
+}
+
+void AppController::pollEngine() {
+    if (!tracking_ || !engine_) {
+        return;
+    }
+    const drivesight::vision::EngineSnapshot snapshot = engine_->snapshot();
+    bool stateChangedFlag = false;
+
+    const QString nextStatus = QString::fromStdString(snapshot.status);
+    if (nextStatus != status_) {
+        status_ = nextStatus;
+        stateChangedFlag = true;
+    }
+    const QString nextError = QString::fromStdString(snapshot.lastError);
+    if (nextError != lastError_) {
+        lastError_ = nextError;
+        stateChangedFlag = true;
+    }
+    if (snapshot.cameraConnected != cameraConnected_) {
+        cameraConnected_ = snapshot.cameraConnected;
+        stateChangedFlag = true;
+    }
+    if (recenterPending_ && snapshot.recenterCount > recenterBaseline_) {
+        recenterPending_ = false;
+        calibrationMessage_ = QStringLiteral("Neutral head position saved.");
+        stateChangedFlag = true;
+    }
+    if (!snapshot.detection.found && recenterPending_ && snapshot.status.find("lost") != std::string::npos) {
+        calibrationMessage_ = QStringLiteral("Neutral pose not captured: no face is visible.");
+    }
+
+    faceFound_ = snapshot.faceFound;
+    headCalibrated_ = snapshot.headCalibrated;
+    reacquiring_ = snapshot.reacquiring;
+    everTracked_ = snapshot.everTracked;
+    confidence_ = snapshot.pose.confidence;
+    yawDeg_ = snapshot.pose.yawDeg;
+    pitchDeg_ = snapshot.pose.pitchDeg;
+    rollDeg_ = snapshot.pose.rollDeg;
+    xMm_ = snapshot.pose.xMm;
+    yMm_ = snapshot.pose.yMm;
+    zMm_ = snapshot.pose.zMm;
+    rawYawDeg_ = snapshot.rawPose.yawDeg;
+    rawPitchDeg_ = snapshot.rawPose.pitchDeg;
+    rawRollDeg_ = snapshot.rawPose.rollDeg;
+    rawXMm_ = snapshot.rawPose.xMm;
+    rawYMm_ = snapshot.rawPose.yMm;
+    rawZMm_ = snapshot.rawPose.zMm;
+    reprojectionErrorPx_ = snapshot.reprojectionErrorPx;
+    captureFps_ = snapshot.metrics.captureFps;
+    processingFps_ = snapshot.metrics.processingFps;
+    inferenceMs_ = snapshot.metrics.inferenceMs;
+    processingMs_ = snapshot.metrics.processingMs;
+    latencyMs_ = snapshot.metrics.endToEndLatencyMs;
+    droppedFrames_ = static_cast<double>(snapshot.metrics.droppedFrames);
+    capturedFrames_ = static_cast<double>(snapshot.metrics.capturedFrames);
+    processedFrames_ = static_cast<double>(snapshot.metrics.processedFrames);
+
+    const QString nextFormat = snapshot.actualFormat.width > 0
+                                   ? QStringLiteral("%1 x %2 @ %3 FPS (requested %4 x %5 @ %6 FPS)")
+                                         .arg(snapshot.actualFormat.width)
+                                         .arg(snapshot.actualFormat.height)
+                                         .arg(formatNumber(snapshot.actualFormat.fps, 0))
+                                         .arg(requestedFormat().width)
+                                         .arg(requestedFormat().height)
+                                         .arg(formatNumber(requestedFormat().fps, 0))
+                                   : QStringLiteral("Waiting for frames");
+    if (nextFormat != actualFormatText_) {
+        actualFormatText_ = nextFormat;
+        stateChangedFlag = true;
+    }
+    const QString nextCameraBackend = QString::fromStdString(snapshot.cameraBackend);
+    if (nextCameraBackend != cameraBackend_) {
+        cameraBackend_ = nextCameraBackend;
+        stateChangedFlag = true;
+    }
+    const QString nextBackend = QString::fromStdString(snapshot.backend);
+    if (nextBackend != backendInfo_) {
+        backendInfo_ = nextBackend;
+        stateChangedFlag = true;
+    }
+    const QString nextOutputStatus = QString::fromStdString(snapshot.outputStatus);
+    if (nextOutputStatus != outputStatus_) {
+        outputStatus_ = nextOutputStatus;
+        stateChangedFlag = true;
+    }
+
+    bool previewUpdated = false;
+    if (!snapshot.preview.empty() && snapshot.sequence != lastSnapshotSequence_) {
+        cv::Mat frame = snapshot.preview;
+        if (frame.cols > kPreviewMaxWidth) {
+            const double scale = static_cast<double>(kPreviewMaxWidth) / static_cast<double>(frame.cols);
+            cv::Mat resized;
+            cv::resize(frame, resized, cv::Size(), scale, scale, cv::INTER_AREA);
+            frame = resized;
+        }
+        const QImage borrowed(frame.data, frame.cols, frame.rows,
+                              static_cast<int>(frame.step), QImage::Format_BGR888);
+        const QImage owned = borrowed.copy();
+        {
+            std::lock_guard<std::mutex> lock(previewMutex_);
+            previewImage_ = owned;
+        }
+        hasPreview_ = true;
+        ++previewRevision_;
+        previewUpdated = true;
+    }
+
+    if (snapshot.sequence != lastSnapshotSequence_) {
+        lastSnapshotSequence_ = snapshot.sequence;
+        emit snapshotChanged();
+    }
+    if (previewUpdated) {
+        emit previewChanged();
+    }
+    if (stateChangedFlag) {
+        emit stateChanged();
+    }
+}
+
+QImage AppController::previewImage() const {
+    std::lock_guard<std::mutex> lock(previewMutex_);
+    return previewImage_;
+}

@@ -1,0 +1,528 @@
+#include "drivesight/vision/tracking_engine.hpp"
+
+#include "drivesight/vision/head_pose_solver.hpp"
+
+#include <opencv2/imgproc.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <filesystem>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+namespace drivesight::vision {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double millisecondsSince(const Clock::time_point& epoch) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - epoch).count();
+}
+
+void drawTrackingOverlay(cv::Mat& image, const FaceDetection& detection) {
+    if (!detection.found || image.empty()) {
+        return;
+    }
+    const cv::Scalar accent(255, 163, 54);  // Electric blue in BGR.
+    const cv::Scalar muted(190, 200, 210);
+    const cv::Scalar green(120, 220, 140);
+
+    const cv::Rect box(static_cast<int>(detection.box.x), static_cast<int>(detection.box.y),
+                       static_cast<int>(detection.box.width), static_cast<int>(detection.box.height));
+    cv::rectangle(image, box, accent, 1, cv::LINE_AA);
+
+    // Corner brackets give a telemetry look without hiding the face.
+    const int corner = std::max(10, std::min(box.width, box.height) / 8);
+    const int thickness = 2;
+    const cv::Rect safe = box & cv::Rect(0, 0, image.cols, image.rows);
+    if (safe.width > 2 * corner && safe.height > 2 * corner) {
+        const cv::Point tl(safe.x, safe.y);
+        const cv::Point tr(safe.x + safe.width - 1, safe.y);
+        const cv::Point bl(safe.x, safe.y + safe.height - 1);
+        const cv::Point br(safe.x + safe.width - 1, safe.y + safe.height - 1);
+        cv::line(image, tl, tl + cv::Point(corner, 0), accent, thickness, cv::LINE_AA);
+        cv::line(image, tl, tl + cv::Point(0, corner), accent, thickness, cv::LINE_AA);
+        cv::line(image, tr, tr - cv::Point(corner, 0), accent, thickness, cv::LINE_AA);
+        cv::line(image, tr, tr + cv::Point(0, corner), accent, thickness, cv::LINE_AA);
+        cv::line(image, bl, bl + cv::Point(corner, 0), accent, thickness, cv::LINE_AA);
+        cv::line(image, bl, bl - cv::Point(0, corner), accent, thickness, cv::LINE_AA);
+        cv::line(image, br, br - cv::Point(corner, 0), accent, thickness, cv::LINE_AA);
+        cv::line(image, br, br - cv::Point(0, corner), accent, thickness, cv::LINE_AA);
+    }
+
+    const auto& lm = detection.landmarks;
+    const cv::Point rightEye(static_cast<int>(std::lround(lm[0].x)), static_cast<int>(std::lround(lm[0].y)));
+    const cv::Point leftEye(static_cast<int>(std::lround(lm[1].x)), static_cast<int>(std::lround(lm[1].y)));
+    const cv::Point nose(static_cast<int>(std::lround(lm[2].x)), static_cast<int>(std::lround(lm[2].y)));
+    const cv::Point rightMouth(static_cast<int>(std::lround(lm[3].x)), static_cast<int>(std::lround(lm[3].y)));
+    const cv::Point leftMouth(static_cast<int>(std::lround(lm[4].x)), static_cast<int>(std::lround(lm[4].y)));
+
+    cv::line(image, rightEye, nose, muted, 1, cv::LINE_AA);
+    cv::line(image, leftEye, nose, muted, 1, cv::LINE_AA);
+    cv::line(image, nose, rightMouth, muted, 1, cv::LINE_AA);
+    cv::line(image, nose, leftMouth, muted, 1, cv::LINE_AA);
+    cv::circle(image, rightEye, 4, green, -1, cv::LINE_AA);
+    cv::circle(image, leftEye, 4, green, -1, cv::LINE_AA);
+    cv::circle(image, nose, 4, accent, -1, cv::LINE_AA);
+    cv::circle(image, rightMouth, 3, muted, -1, cv::LINE_AA);
+    cv::circle(image, leftMouth, 3, muted, -1, cv::LINE_AA);
+}
+
+}  // namespace
+
+struct TrackingEngine::Impl {
+    std::atomic<bool> running{false};
+    std::atomic<bool> stopRequested{false};
+    std::atomic<bool> captureHealthy{true};
+    std::atomic<bool> drawLandmarks{true};
+    std::atomic<bool> mirrorPreview{true};
+    std::atomic<bool> recenterRequested{false};
+    std::atomic<std::uint64_t> capturedFrames{0};
+    std::atomic<std::uint64_t> droppedFrames{0};
+    std::atomic<double> captureFps{0.0};
+
+    std::thread captureThread;
+    std::thread processThread;
+
+    std::mutex pendingMutex;
+    std::condition_variable pendingCondition;
+    cv::Mat pendingFrame;
+    double pendingCaptureMs = 0.0;
+    bool hasPendingFrame = false;
+
+    std::mutex settingsMutex;
+    HeadTrackingSettings desiredSettings;
+    bool settingsDirty = false;
+
+    mutable std::mutex snapshotMutex;
+    EngineSnapshot snapshot;
+
+    EngineOptions options;
+    Clock::time_point epoch = Clock::now();
+
+    void clearPending() {
+        std::lock_guard<std::mutex> lock(pendingMutex);
+        pendingFrame.release();
+        hasPendingFrame = false;
+        pendingCaptureMs = 0.0;
+    }
+};
+
+TrackingEngine::TrackingEngine() : impl_(std::make_unique<Impl>()) {}
+
+TrackingEngine::~TrackingEngine() {
+    stop();
+}
+
+std::vector<CameraDeviceInfo> TrackingEngine::enumerateCameras() {
+    return Camera::enumerate();
+}
+
+bool TrackingEngine::start(const EngineOptions& options, std::string* error) {
+    stop();
+    if (options.cameraIndex < 0) {
+        if (error) {
+            *error = "Select a valid camera";
+        }
+        return false;
+    }
+    if (options.modelPath.empty() || !std::filesystem::is_regular_file(options.modelPath)) {
+        if (error) {
+            *error = "Face landmark model was not found: " + options.modelPath;
+        }
+        return false;
+    }
+
+    std::unique_ptr<FaceDetector> detector;
+    try {
+        detector = std::make_unique<FaceDetector>(options.modelPath, options.faceScoreThreshold);
+    } catch (const std::exception& exception) {
+        if (error) {
+            *error = exception.what();
+        }
+        return false;
+    }
+
+    auto camera = std::make_unique<Camera>();
+    std::string cameraError;
+    if (!camera->open(options.cameraIndex, options.format, &cameraError)) {
+        if (error) {
+            *error = cameraError;
+        }
+        return false;
+    }
+
+    std::unique_ptr<UdpOutput> udp;
+    std::string initialOutputStatus = "Off";
+    if (options.outputProtocol == OutputProtocol::OpenTrackUdp) {
+        udp = std::make_unique<UdpOutput>();
+        std::string udpError;
+        if (!udp->open(options.outputHost, options.outputPort, &udpError)) {
+            if (error) {
+                *error = udpError;
+            }
+            return false;
+        }
+        initialOutputStatus = "OpenTrack UDP -> " + options.outputHost + ":" +
+                              std::to_string(options.outputPort);
+    }
+
+    auto& impl = *impl_;
+    impl.options = options;
+    impl.epoch = Clock::now();
+    impl.running = true;
+    impl.stopRequested = false;
+    impl.drawLandmarks = options.drawLandmarks;
+    impl.mirrorPreview = options.mirrorPreview;
+    impl.recenterRequested = false;
+    impl.capturedFrames = 0;
+    impl.droppedFrames = 0;
+    impl.captureFps = 0.0;
+    impl.captureHealthy = true;
+    impl.clearPending();
+    {
+        std::lock_guard<std::mutex> lock(impl.settingsMutex);
+        impl.desiredSettings = options.headSettings;
+        impl.settingsDirty = false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(impl.snapshotMutex);
+        impl.snapshot = {};
+        impl.snapshot.running = true;
+        impl.snapshot.cameraConnected = true;
+        impl.snapshot.cameraIndex = options.cameraIndex;
+        impl.snapshot.actualFormat = camera->actualFormat();
+        impl.snapshot.cameraBackend = "OpenCV capture";
+        impl.snapshot.backend = "OpenCV DNN CPU (YuNet 2023mar)";
+        impl.snapshot.outputStatus = initialOutputStatus;
+        impl.snapshot.status = "Starting camera";
+    }
+
+    auto* rawImpl = impl_.get();
+
+    try {
+        impl.captureThread = std::thread([rawImpl, cameraPtr = std::move(camera), options]() mutable {
+            const int cameraIndex = options.cameraIndex;
+            const CameraFormat requested = options.format;
+            int failures = 0;
+            auto fpsWindowStart = Clock::now();
+            int fpsWindowFrames = 0;
+
+            while (!rawImpl->stopRequested.load()) {
+                cv::Mat frame;
+                const bool gotFrame = cameraPtr->read(frame) && !frame.empty();
+                if (gotFrame) {
+                    rawImpl->captureHealthy.store(true);
+                    if (failures > 0) {
+                        std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
+                        rawImpl->snapshot.cameraConnected = true;
+                        rawImpl->snapshot.status = "Initializing tracking";
+                        rawImpl->snapshot.lastError.clear();
+                    }
+                    failures = 0;
+                    rawImpl->capturedFrames.fetch_add(1);
+                    const double nowMs = millisecondsSince(rawImpl->epoch);
+                    {
+                        std::lock_guard<std::mutex> lock(rawImpl->pendingMutex);
+                        if (rawImpl->hasPendingFrame) {
+                            rawImpl->droppedFrames.fetch_add(1);
+                        }
+                        rawImpl->pendingFrame = frame;
+                        rawImpl->pendingCaptureMs = nowMs;
+                        rawImpl->hasPendingFrame = true;
+                    }
+                    rawImpl->pendingCondition.notify_one();
+                    ++fpsWindowFrames;
+                } else {
+                    ++failures;
+                    rawImpl->captureHealthy.store(false);
+                    {
+                        std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
+                        rawImpl->snapshot.cameraConnected = false;
+                        if (failures == 1) {
+                            rawImpl->snapshot.status = "Camera unavailable";
+                            rawImpl->snapshot.lastError =
+                                "Camera read failed. Reconnecting automatically.";
+                        }
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    if (failures % 8 == 0) {
+                        cameraPtr->close();
+                        std::string ignoredError;
+                        cameraPtr->open(cameraIndex, requested, &ignoredError);
+                    }
+                }
+
+                const auto elapsed = std::chrono::duration<double>(
+                                         Clock::now() - fpsWindowStart)
+                                         .count();
+                if (elapsed >= 1.0) {
+                    rawImpl->captureFps = static_cast<double>(fpsWindowFrames) / elapsed;
+                    fpsWindowFrames = 0;
+                    fpsWindowStart = Clock::now();
+                }
+            }
+            cameraPtr->close();
+        });
+
+        impl.processThread = std::thread(
+            [rawImpl,
+             detectorPtr = std::move(detector),
+             udpPtr = std::move(udp),
+             options,
+             initialOutputStatus]() mutable {
+                TrackingPipeline pipeline;
+                pipeline.setSettings(options.headSettings);
+                HeadPoseSolver solver(options.horizontalFovDeg);
+
+                std::uint64_t processedFrames = 0;
+                auto fpsWindowStart = Clock::now();
+                int fpsWindowFrames = 0;
+                double processingFps = 0.0;
+                double averageInferenceMs = 0.0;
+                double averageProcessingMs = 0.0;
+                double averageLatencyMs = 0.0;
+                bool everSentOutput = false;
+                std::uint64_t recenterApplications = 0;
+
+                while (true) {
+                    cv::Mat frame;
+                    double captureMs = 0.0;
+                    {
+                        std::unique_lock<std::mutex> lock(rawImpl->pendingMutex);
+                        rawImpl->pendingCondition.wait(lock, [&rawImpl]() {
+                            return rawImpl->stopRequested.load() || rawImpl->hasPendingFrame;
+                        });
+                        if (rawImpl->stopRequested.load() && !rawImpl->hasPendingFrame) {
+                            break;
+                        }
+                        frame = std::move(rawImpl->pendingFrame);
+                        captureMs = rawImpl->pendingCaptureMs;
+                        rawImpl->hasPendingFrame = false;
+                    }
+                    if (frame.empty()) {
+                        continue;
+                    }
+
+                    {
+                        std::lock_guard<std::mutex> lock(rawImpl->settingsMutex);
+                        if (rawImpl->settingsDirty) {
+                            pipeline.setSettings(rawImpl->desiredSettings);
+                            rawImpl->settingsDirty = false;
+                        }
+                    }
+
+                    const auto processStarted = Clock::now();
+                    const FaceDetection detection = detectorPtr->detect(frame);
+                    HeadPoseEstimate estimate;
+                    if (detection.found) {
+                        estimate = solver.solve(detection, frame.size());
+                    }
+
+                    if (estimate.valid && rawImpl->recenterRequested.load()) {
+                        if (rawImpl->recenterRequested.exchange(false)) {
+                            if (pipeline.captureNeutral(estimate.pose)) {
+                                ++recenterApplications;
+                            }
+                        }
+                    }
+
+                    Pose6D rawPose = estimate.pose;
+                    rawPose.valid = estimate.valid;
+                    const double nowMs = millisecondsSince(rawImpl->epoch);
+                    const PipelineResult pipelineResult = pipeline.process(rawPose, nowMs);
+
+                    if (udpPtr && udpPtr->isOpen()) {
+                        if (pipelineResult.pose.valid) {
+                            everSentOutput = true;
+                        }
+                        if (everSentOutput) {
+                            udpPtr->send(pipelineResult.pose);
+                        }
+                    }
+
+                    cv::Mat preview = frame.clone();
+                    if (rawImpl->drawLandmarks.load()) {
+                        drawTrackingOverlay(preview, detection);
+                    }
+                    if (rawImpl->mirrorPreview.load()) {
+                        cv::flip(preview, preview, 1);
+                    }
+
+                    const auto processFinished = Clock::now();
+                    const double processingMs =
+                        std::chrono::duration<double, std::milli>(processFinished - processStarted).count();
+                    const double inferenceMs = detectorPtr->lastInferenceMs();
+                    const double endToEndMs = millisecondsSince(rawImpl->epoch) - captureMs;
+
+                    constexpr double kAlpha = 0.12;
+                    averageInferenceMs = processedFrames == 0
+                                             ? inferenceMs
+                                             : averageInferenceMs * (1.0 - kAlpha) + inferenceMs * kAlpha;
+                    averageProcessingMs = processedFrames == 0
+                                              ? processingMs
+                                              : averageProcessingMs * (1.0 - kAlpha) + processingMs * kAlpha;
+                    averageLatencyMs = processedFrames == 0
+                                           ? std::max(0.0, endToEndMs)
+                                           : averageLatencyMs * (1.0 - kAlpha) + std::max(0.0, endToEndMs) * kAlpha;
+
+                    ++processedFrames;
+                    ++fpsWindowFrames;
+                    const double fpsElapsed =
+                        std::chrono::duration<double>(Clock::now() - fpsWindowStart).count();
+                    if (fpsElapsed >= 1.0) {
+                        processingFps = static_cast<double>(fpsWindowFrames) / fpsElapsed;
+                        fpsWindowFrames = 0;
+                        fpsWindowStart = Clock::now();
+                    }
+
+                    const bool cameraHealthy = rawImpl->captureHealthy.load();
+                    std::string status;
+                    if (!cameraHealthy) {
+                        status = "Camera unavailable";
+                    } else if (pipelineResult.tracking) {
+                        status = pipelineResult.reacquiring
+                                     ? "Reacquiring"
+                                     : (pipelineResult.headCalibrated
+                                            ? "Tracking"
+                                            : "Tracking - neutral not calibrated");
+                    } else if (detection.found) {
+                        status = "Face found - holding last pose";
+                    } else if (pipelineResult.everTracked) {
+                        status = "Tracking lost - holding last pose";
+                    } else {
+                        status = "Searching for face";
+                    }
+
+                    std::string outputStatus = initialOutputStatus;
+                    if (udpPtr && udpPtr->isOpen() && !udpPtr->lastError().empty()) {
+                        outputStatus += " (" + udpPtr->lastError() + ")";
+                    }
+
+                    {
+                        std::lock_guard<std::mutex> lock(rawImpl->snapshotMutex);
+                        EngineSnapshot& snapshot = rawImpl->snapshot;
+                        snapshot.running = rawImpl->running.load();
+                        snapshot.cameraConnected = cameraHealthy;
+                        snapshot.faceFound = detection.found;
+                        snapshot.tracking = pipelineResult.tracking;
+                        snapshot.everTracked = pipelineResult.everTracked;
+                        snapshot.reacquiring = pipelineResult.reacquiring;
+                        snapshot.headCalibrated = pipelineResult.headCalibrated;
+                        snapshot.status = status;
+                        if (cameraHealthy) {
+                            snapshot.lastError.clear();
+                        }
+                        snapshot.outputStatus = outputStatus;
+                        snapshot.detection = detection;
+                        snapshot.rawPose = rawPose;
+                        snapshot.pose = pipelineResult.pose;
+                        snapshot.reprojectionErrorPx = estimate.reprojectionErrorPx;
+                        snapshot.metrics.captureFps = rawImpl->captureFps.load();
+                        snapshot.metrics.processingFps = processingFps;
+                        snapshot.metrics.inferenceMs = averageInferenceMs;
+                        snapshot.metrics.processingMs = averageProcessingMs;
+                        snapshot.metrics.endToEndLatencyMs = averageLatencyMs;
+                        snapshot.metrics.capturedFrames = rawImpl->capturedFrames.load();
+                        snapshot.metrics.processedFrames = processedFrames;
+                        snapshot.metrics.droppedFrames = rawImpl->droppedFrames.load();
+                        snapshot.preview = std::move(preview);
+                        snapshot.sequence = processedFrames;
+                        snapshot.recenterCount = recenterApplications;
+                    }
+                }
+                if (udpPtr) {
+                    udpPtr->close();
+                }
+            });
+    } catch (const std::exception& exception) {
+        impl.running = false;
+        impl.stopRequested = true;
+        impl.pendingCondition.notify_all();
+        if (impl.captureThread.joinable()) {
+            impl.captureThread.join();
+        }
+        if (impl.processThread.joinable()) {
+            impl.processThread.join();
+        }
+        if (error) {
+            *error = std::string("Could not start tracking threads: ") + exception.what();
+        }
+        return false;
+    }
+
+    return true;
+}
+
+void TrackingEngine::stop() {
+    if (!impl_) {
+        return;
+    }
+    auto& impl = *impl_;
+    impl.running = false;
+    impl.stopRequested = true;
+    impl.pendingCondition.notify_all();
+    if (impl.captureThread.joinable()) {
+        impl.captureThread.join();
+    }
+    if (impl.processThread.joinable()) {
+        impl.processThread.join();
+    }
+    impl.clearPending();
+    {
+        std::lock_guard<std::mutex> lock(impl.snapshotMutex);
+        impl.snapshot.running = false;
+        impl.snapshot.cameraConnected = false;
+        impl.snapshot.faceFound = false;
+        impl.snapshot.tracking = false;
+        impl.snapshot.reacquiring = false;
+        impl.snapshot.status = "Stopped";
+        impl.snapshot.metrics.captureFps = 0.0;
+        impl.snapshot.metrics.processingFps = 0.0;
+        impl.snapshot.preview.release();
+        ++impl.snapshot.sequence;
+    }
+}
+
+bool TrackingEngine::isRunning() const {
+    return impl_ && impl_->running.load();
+}
+
+EngineSnapshot TrackingEngine::snapshot() const {
+    if (!impl_) {
+        return {};
+    }
+    std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
+    return impl_->snapshot;
+}
+
+void TrackingEngine::updateSettings(const HeadTrackingSettings& settings) {
+    if (!impl_) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(impl_->settingsMutex);
+    impl_->desiredSettings = settings;
+    impl_->settingsDirty = true;
+}
+
+void TrackingEngine::updatePreviewOptions(bool drawLandmarks, bool mirrorPreview) {
+    if (!impl_) {
+        return;
+    }
+    impl_->drawLandmarks = drawLandmarks;
+    impl_->mirrorPreview = mirrorPreview;
+}
+
+void TrackingEngine::requestRecenter() {
+    if (impl_) {
+        impl_->recenterRequested = true;
+    }
+}
+
+}  // namespace drivesight::vision

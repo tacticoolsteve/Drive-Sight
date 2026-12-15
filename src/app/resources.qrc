@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>qml/Main.qml</file>
+        <file alias="icons/DriveSight.png">assets/DriveSight.png</file>
+    </qresource>
+</RCC>
