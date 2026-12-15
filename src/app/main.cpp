@@ -1,6 +1,7 @@
 #include "app_controller.hpp"
 #include "frame_image_provider.hpp"
 
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -66,6 +67,10 @@ int main(int argc, char** argv) {
                         if (!page.isEmpty()) {
                             rootWindow->setProperty("currentPage", page.toInt());
                         }
+                        // Keep the screenshot at the designed window size even on
+                        // small virtual displays (for example a CI runner).
+                        rootWindow->resize(1480, 920);
+                        QCoreApplication::processEvents(QEventLoop::AllEvents, 300);
                         const QImage image = rootWindow->grabWindow();
                         if (!image.isNull()) {
                             image.save(screenshotPath);
