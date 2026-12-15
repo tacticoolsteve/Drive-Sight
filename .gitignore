@@ -1,0 +1,15 @@
+# Build output and local toolchains
+build*/
+dist/
+release/
+bootstrap/
+.tools/
+CMakeUserPresets.json
+*.user
+aqtinstall.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
